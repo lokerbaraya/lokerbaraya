@@ -3,6 +3,26 @@ import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.14
 import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
+const MAKS_UKURAN_LOGO_BYTES = 400 * 1024; // Maksimal 400 KB agar Firestore tetap ringan
+
+function escapeHTML(str = "") {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function escapeJsArg(str = "") {
+    return String(str)
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "\\'")
+        .replace(/"/g, "&quot;")
+        .replace(/\n/g, " ")
+        .replace(/\r/g, "");
+}
+
 function pastikanFirebaseSiap() {
     if (!window.auth || !window.db) {
         if (window.firebaseConfig) {
@@ -12,6 +32,16 @@ function pastikanFirebaseSiap() {
         }
     }
     return { auth: window.auth, db: window.db };
+}
+
+function cekSesiAdminAktif() {
+    const { auth, db } = pastikanFirebaseSiap();
+    if (!window.isAdminLoggedIn || !auth || !auth.currentUser || !db) {
+        tampilkanNotifToast("Sesi admin tidak aktif atau sudah habis. Silakan login ulang!");
+        if (typeof bukaLoginAdmin === "function") bukaLoginAdmin();
+        return null;
+    }
+    return { auth, db, user: auth.currentUser };
 }
 
 const googleProvider = new GoogleAuthProvider();
@@ -100,7 +130,7 @@ function bukaLoginAdmin() {
                 try {
                     const result = await signInWithPopup(activeAuth, googleProvider);
                     tutupCustomPopup();
-                    tampilkanNotifToast(`Login Google berhasil (${result.user?.email})!`);
+                    tampilkanNotifToast(`Login Google berhasil (${escapeHTML(result.user?.email || "")})!`);
                     if (typeof gantiTabNavigasi === "function") gantiTabNavigasi("admin");
                 } catch (error) {
                     if (error.code === "auth/popup-blocked" || error.code === "auth/cancelled-popup-request" || error.code === "auth/operation-not-supported-in-this-environment") {
@@ -171,13 +201,28 @@ function pilihPtDariDropdown(namaPt) {
 }
 
 function prosesUploadLogoPt(event) {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
     if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+        event.target.value = "";
+        tampilkanNotifToast("File harus berupa gambar (JPG, PNG, atau WEBP).");
+        return;
+    }
+
+    if (file.size > MAKS_UKURAN_LOGO_BYTES) {
+        event.target.value = "";
+        tampilkanNotifToast("Ukuran logo maksimal 400 KB agar database tetap ringan.");
+        return;
+    }
 
     const reader = new FileReader();
     reader.onload = function(e) {
-        document.getElementById("adminLogoData").value = e.target.result;
-        tampilkanNotifToast("Logo PT berhasil diunggah!");
+        const logoInput = document.getElementById("adminLogoData");
+        if (logoInput && typeof e.target?.result === "string") {
+            logoInput.value = e.target.result;
+            tampilkanNotifToast("Logo PT berhasil diunggah!");
+        }
     };
     reader.readAsDataURL(file);
 }
@@ -205,13 +250,10 @@ function cekKategoriManual(val) {
 }
 
 async function simpanLowonganAdmin() {
-    if (!window.isAdminLoggedIn) {
-        tampilkanNotifToast("Sesi admin habis. Silakan login ulang!");
-        bukaLoginAdmin();
-        return;
-    }
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
 
-    const { db } = pastikanFirebaseSiap();
     const editId = document.getElementById("adminEditId").value.trim();
     const perusahaan = document.getElementById("adminPerusahaan").value.trim();
     const logoText = document.getElementById("adminLogoText").value.trim() || perusahaan.substring(0, 2).toUpperCase();
@@ -222,7 +264,7 @@ async function simpanLowonganAdmin() {
     const jenisKerja = document.getElementById("adminJenisKerja").value;
     const pref = document.getElementById("adminPrefKerja")?.value || "WFO";
     const deadline = document.getElementById("adminDeadline").value;
-    
+
     let pendidikan = document.getElementById("adminPendidikanSelect").value;
     if (pendidikan === "Lainnya") {
         pendidikan = document.getElementById("adminPendidikanManual").value.trim() || "Lainnya";
@@ -359,7 +401,7 @@ function resetFormAdmin() {
     if (document.getElementById("adminSubjekEmail")) document.getElementById("adminSubjekEmail").value = "";
     if (document.getElementById("adminWa")) document.getElementById("adminWa").value = "";
     if (document.getElementById("adminWebsite")) document.getElementById("adminWebsite").value = "";
-    
+
     if (document.getElementById("adminCheckBuka")) document.getElementById("adminCheckBuka").checked = true;
     if (document.getElementById("adminCheckPin")) document.getElementById("adminCheckPin").checked = false;
     if (document.getElementById("adminCheckVerified")) document.getElementById("adminCheckVerified").checked = false;
@@ -373,7 +415,7 @@ function isiFormDariItem(item, isDuplikat = false) {
     document.getElementById("adminEditId").value = isDuplikat ? "" : String(item.id);
     document.getElementById("adminPilihanPt").value = item.perusahaan;
     document.getElementById("adminPerusahaan").value = item.perusahaan || "";
-    
+
     const pt = window.ambilProfilPT(item.perusahaan);
     document.getElementById("adminLogoText").value = pt.logo || "";
     document.getElementById("adminLogoData").value = pt.logoImg || "";
@@ -384,7 +426,7 @@ function isiFormDariItem(item, isDuplikat = false) {
     document.getElementById("adminJenisKerja").value = item.jenisKerja || "Full Time";
     if (document.getElementById("adminPrefKerja")) document.getElementById("adminPrefKerja").value = item.pref || "WFO";
     document.getElementById("adminDeadline").value = item.deadline || "";
-    
+
     const selectPend = document.getElementById("adminPendidikanSelect");
     const optValues = Array.from(selectPend.options).map(o => o.value);
     if (optValues.includes(item.pendidikan)) {
@@ -451,10 +493,12 @@ function duplikatLowongan(id) {
 
 // TOMBOL BUKA LAGI (OTOMATIS PERPANJANG DEADLINE +7 HARI)
 async function toggleStatusBukaLowongan(id) {
-    if (!window.isAdminLoggedIn) return;
-    const { db } = pastikanFirebaseSiap();
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
+
     const item = window.dataLoker.find(l => String(l.id) === String(id));
-    if (!item || !item.id || !db) return;
+    if (!item || !item.id) return;
 
     const sedangTutup = cekStatusKedaluwarsaAdmin(item);
     const today = new Date().toISOString().split('T')[0];
@@ -485,9 +529,9 @@ async function toggleStatusBukaLowongan(id) {
 
 // PEMBERSIHAN LOKER KEDALUWARSA + POPUP KONFIRMASI HAPUS
 function konfirmasiBersihkanLokerKedaluwarsa() {
-    if (!window.isAdminLoggedIn) return;
-    const { db } = pastikanFirebaseSiap();
-    if (!db) return;
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
 
     const daftarKedaluwarsa = window.dataLoker.filter(item => cekStatusKedaluwarsaAdmin(item));
 
@@ -499,8 +543,8 @@ function konfirmasiBersihkanLokerKedaluwarsa() {
     const previewHTML = daftarKedaluwarsa.map(item => `
         <div class="expired-preview-item">
             <div style="min-width: 0; flex: 1;">
-                <div class="expired-preview-title">${item.posisi}</div>
-                <div class="expired-preview-sub">${item.perusahaan} &bull; Batas: ${item.deadline || 'Ditutup manual'}</div>
+                <div class="expired-preview-title">${escapeHTML(item.posisi || "")}</div>
+                <div class="expired-preview-sub">${escapeHTML(item.perusahaan || "")} &bull; Batas: ${escapeHTML(item.deadline || 'Ditutup manual')}</div>
             </div>
             <span class="badge-closed" style="flex-shrink: 0;">Kedaluwarsa</span>
         </div>
@@ -546,9 +590,12 @@ function konfirmasiBersihkanLokerKedaluwarsa() {
 }
 
 async function hapusLowongan(id) {
-    const { db } = pastikanFirebaseSiap();
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
+
     const target = window.dataLoker.find(item => String(item.id) === String(id));
-    const namaPosisi = target ? target.posisi : "lowongan ini";
+    const namaPosisi = escapeHTML(target ? target.posisi : "lowongan ini");
 
     bukaCustomPopup({
         judul: "Hapus Lowongan",
@@ -587,10 +634,19 @@ function renderAdminDaftarPT() {
     }
 
     window.dataProfilPT.forEach(pt => {
-        const logoContent = pt.logoImg ? `<img src="${pt.logoImg}" alt="Logo">` : (pt.logo || pt.nama.substring(0, 2).toUpperCase());
+        const namaAman = escapeHTML(pt.nama || "");
+        const industriAman = escapeHTML(pt.industri || "Umum");
+        const pegawaiAman = escapeHTML(pt.jumlahPegawai || "-");
+        const inisialAman = escapeHTML((pt.logo || pt.nama || "PT").substring(0, 2).toUpperCase());
+        const idJs = escapeJsArg(pt.id || "");
+        const namaJs = escapeJsArg(pt.nama || "");
+
+        const logoContent = pt.logoImg
+            ? `<img src="${escapeHTML(pt.logoImg)}" alt="${namaAman}">`
+            : inisialAman;
         const verifiedBadge = pt.verified ? `<span class="verified-badge">✔</span>` : '';
-        const tombolHapus = pt.id 
-            ? `<button type="button" onclick="hapusProfilPTAdmin('${pt.id}', '${pt.nama.replace(/'/g, "\\'")}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>` 
+        const tombolHapus = pt.id
+            ? `<button type="button" onclick="hapusProfilPTAdmin('${idJs}', '${namaJs}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>`
             : '';
 
         const card = document.createElement("div");
@@ -601,13 +657,13 @@ function renderAdminDaftarPT() {
                     <div class="company-logo-box" style="width: 40px; height: 40px;">${logoContent}</div>
                     <div style="min-width: 0;">
                         <h3 class="loker-title" style="font-size: 14px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                            ${pt.nama} ${verifiedBadge}
+                            ${namaAman} ${verifiedBadge}
                         </h3>
-                        <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${pt.industri || 'Umum'} &bull; ${pt.jumlahPegawai || '-'}</div>
+                        <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${industriAman} &bull; ${pegawaiAman}</div>
                     </div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-shrink: 0;">
-                    <button type="button" onclick="bukaEditProfilPT('${pt.id || ''}', '${pt.nama.replace(/'/g, "\\'")}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit PT</button>
+                    <button type="button" onclick="bukaEditProfilPT('${idJs}', '${namaJs}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit PT</button>
                     ${tombolHapus}
                 </div>
             </div>
@@ -617,59 +673,62 @@ function renderAdminDaftarPT() {
 }
 
 function bukaEditProfilPT(id, namaPt) {
-    const { db } = pastikanFirebaseSiap();
-    const pt = window.dataProfilPT.find(p => (id && String(p.id) === String(id)) || p.nama.toLowerCase() === namaPt.toLowerCase());
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
+
+    const pt = window.dataProfilPT.find(p => (id && String(p.id) === String(id)) || p.nama.toLowerCase() === String(namaPt || "").toLowerCase());
     if (!pt) return;
 
     bukaCustomPopup({
-        judul: `Edit Profil: ${pt.nama}`,
+        judul: `Edit Profil: ${escapeHTML(pt.nama || "")}`,
         isiHTML: `
             <div style="text-align: left; display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow-y: auto; padding-right: 4px;">
                 <div>
                     <label style="font-size: 10px; font-weight: 800;">Nama Perusahaan</label>
-                    <input type="text" id="editPtNama" class="search-input" style="padding-left: 10px;" value="${pt.nama || ''}">
+                    <input type="text" id="editPtNama" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.nama || '')}">
                 </div>
                 <div style="display: grid; grid-template-columns: 80px 1fr; gap: 6px;">
                     <div>
                         <label style="font-size: 10px; font-weight: 800;">Inisial</label>
-                        <input type="text" id="editPtLogoText" class="search-input" style="padding-left: 10px; text-align: center;" value="${pt.logo || ''}">
+                        <input type="text" id="editPtLogoText" class="search-input" style="padding-left: 10px; text-align: center;" value="${escapeHTML(pt.logo || '')}">
                     </div>
                     <div>
-                        <label style="font-size: 10px; font-weight: 800;">Ganti Logo (Opsional)</label>
+                        <label style="font-size: 10px; font-weight: 800;">Ganti Logo (Maks. 400 KB)</label>
                         <input type="file" id="editPtLogoFile" accept="image/*" class="search-input" style="padding: 6px;">
                     </div>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                     <div>
                         <label style="font-size: 10px; font-weight: 800;">Sektor Industri</label>
-                        <input type="text" id="editPtIndustri" class="search-input" style="padding-left: 10px;" value="${pt.industri || 'Manufaktur'}">
+                        <input type="text" id="editPtIndustri" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.industri || 'Manufaktur')}">
                     </div>
                     <div>
                         <label style="font-size: 10px; font-weight: 800;">Jumlah Pegawai</label>
-                        <input type="text" id="editPtPegawai" class="search-input" style="padding-left: 10px;" value="${pt.jumlahPegawai || '10 - 50 pegawai'}">
+                        <input type="text" id="editPtPegawai" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.jumlahPegawai || '10 - 50 pegawai')}">
                     </div>
                 </div>
                 <div>
                     <label style="font-size: 10px; font-weight: 800;">Tentang / Profil Perusahaan</label>
-                    <textarea id="editPtProfil" class="search-input" style="height: 65px; padding-left: 10px; resize: vertical;">${pt.profilPt || ''}</textarea>
+                    <textarea id="editPtProfil" class="search-input" style="height: 65px; padding-left: 10px; resize: vertical;">${escapeHTML(pt.profilPt || '')}</textarea>
                 </div>
                 <div>
                     <label style="font-size: 10px; font-weight: 800;">Alamat Lengkap</label>
-                    <input type="text" id="editPtAlamat" class="search-input" style="padding-left: 10px;" value="${pt.alamat || ''}">
+                    <input type="text" id="editPtAlamat" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.alamat || '')}">
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                     <div>
                         <label style="font-size: 10px; font-weight: 800;">Email HRD</label>
-                        <input type="email" id="editPtEmail" class="search-input" style="padding-left: 10px;" value="${pt.email || ''}">
+                        <input type="email" id="editPtEmail" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.email || '')}">
                     </div>
                     <div>
                         <label style="font-size: 10px; font-weight: 800;">WhatsApp HRD</label>
-                        <input type="text" id="editPtWa" class="search-input" style="padding-left: 10px;" value="${pt.wa || ''}">
+                        <input type="text" id="editPtWa" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.wa || '')}">
                     </div>
                 </div>
                 <div>
                     <label style="font-size: 10px; font-weight: 800;">Website Resmi</label>
-                    <input type="text" id="editPtWebsite" class="search-input" style="padding-left: 10px;" value="${pt.website || ''}">
+                    <input type="text" id="editPtWebsite" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.website || '')}">
                 </div>
                 <label style="font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer;">
                     <input type="checkbox" id="editPtVerified" ${pt.verified ? 'checked' : ''} style="width: 16px; height: 16px;"> Centang Biru (Verified PT)
@@ -680,19 +739,26 @@ function bukaEditProfilPT(id, namaPt) {
         tombolOk: "Simpan Profil PT",
         kelasTombolOk: "btn-popup-confirm",
         onConfirm: async () => {
-            if (!window.isAdminLoggedIn) {
-                tampilkanNotifToast("Sesi admin habis!");
-                return false;
-            }
+            const sesiAktif = cekSesiAdminAktif();
+            if (!sesiAktif) return false;
 
             const fileInput = document.getElementById("editPtLogoFile");
             let logoImgBaru = pt.logoImg || "";
 
             if (fileInput && fileInput.files && fileInput.files[0]) {
+                const file = fileInput.files[0];
+                if (!file.type.startsWith("image/")) {
+                    tampilkanNotifToast("File logo harus berupa gambar.");
+                    return false;
+                }
+                if (file.size > MAKS_UKURAN_LOGO_BYTES) {
+                    tampilkanNotifToast("Ukuran logo maksimal 400 KB.");
+                    return false;
+                }
                 logoImgBaru = await new Promise((resolve) => {
                     const reader = new FileReader();
                     reader.onload = (e) => resolve(e.target.result);
-                    reader.readAsDataURL(fileInput.files[0]);
+                    reader.readAsDataURL(file);
                 });
             }
 
@@ -728,11 +794,14 @@ function bukaEditProfilPT(id, namaPt) {
 
 function hapusProfilPTAdmin(id, namaPt) {
     if (!id) return;
-    const { db } = pastikanFirebaseSiap();
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+    const { db } = sesi;
+
     bukaCustomPopup({
         judul: "Hapus Profil Perusahaan",
         tipe: "danger",
-        isiHTML: `Hapus data perusahaan <strong>${namaPt}</strong> dari direktori?`,
+        isiHTML: `Hapus data perusahaan <strong>${escapeHTML(namaPt || "")}</strong> dari direktori?`,
         tombolBatal: "Batal",
         tombolOk: "Ya, Hapus",
         kelasTombolOk: "btn-popup-danger",
@@ -798,7 +867,7 @@ function salinFormatShareAdmin(platform, itemObj = null, dariPublikasi = false) 
         }).catch(() => {
             bukaCustomPopup({
                 judul: judulPopup,
-                isiHTML: `<textarea class="custom-popup-textarea" readonly onclick="this.select()">${teksFinal}</textarea>`,
+                isiHTML: `<textarea class="custom-popup-textarea" readonly onclick="this.select()">${escapeHTML(teksFinal)}</textarea>`,
                 tombolBatal: "",
                 tombolOk: "Tutup"
             });
@@ -806,7 +875,7 @@ function salinFormatShareAdmin(platform, itemObj = null, dariPublikasi = false) 
     } else {
         bukaCustomPopup({
             judul: judulPopup,
-            isiHTML: `<textarea class="custom-popup-textarea" readonly onclick="this.select()">${teksFinal}</textarea>`,
+            isiHTML: `<textarea class="custom-popup-textarea" readonly onclick="this.select()">${escapeHTML(teksFinal)}</textarea>`,
             tombolBatal: "",
             tombolOk: "Tutup"
         });
@@ -834,14 +903,20 @@ function exportDatabaseJSON() {
 }
 
 function importDatabaseJSON(event) {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
     if (!file) return;
-    const { db } = pastikanFirebaseSiap();
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) {
+        event.target.value = "";
+        return;
+    }
+    const { db } = sesi;
+    const namaFileAman = escapeHTML(file.name);
 
     bukaCustomPopup({
         judul: "Pulihkan Database JSON",
         tipe: "danger",
-        isiHTML: `File <strong>${file.name}</strong> akan menimpa/menambah data ke Firestore. Lanjutkan?`,
+        isiHTML: `File <strong>${namaFileAman}</strong> akan menimpa/menambah data ke Firestore. Lanjutkan?`,
         tombolBatal: "Batal",
         tombolOk: "Ya, Pulihkan",
         kelasTombolOk: "btn-popup-confirm",
@@ -854,7 +929,7 @@ function importDatabaseJSON(event) {
                         for (const pt of parsed.dataProfilPT) {
                             const ptData = { ...pt };
                             delete ptData.id;
-                            const ptExist = window.dataProfilPT.find(p => p.nama.toLowerCase() === pt.nama.toLowerCase());
+                            const ptExist = window.dataProfilPT.find(p => p.nama.toLowerCase() === String(pt.nama || "").toLowerCase());
                             if (ptExist && ptExist.id) {
                                 await updateDoc(doc(db, "profilPT", String(ptExist.id)), ptData);
                             } else {
@@ -877,7 +952,7 @@ function importDatabaseJSON(event) {
                                 });
                             }
                         }
-                        
+
                         tampilkanNotifToast("Database berhasil dipulihkan ke Firestore!");
                     } else {
                         tampilkanNotifToast("Format file JSON tidak valid!");
@@ -931,7 +1006,7 @@ function renderAdminDaftarLoker() {
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Total Klik Lamar</div>
             </div>
         </div>
-        <input type="text" id="adminFilterLokerInput" class="search-input" style="padding-left: 12px;" placeholder="Cari loker admin (posisi / PT / wilayah)..." value="${adminSearchKeyword}">
+        <input type="text" id="adminFilterLokerInput" class="search-input" style="padding-left: 12px;" placeholder="Cari loker admin (posisi / PT / wilayah)..." value="${escapeHTML(adminSearchKeyword)}">
     `;
 
     const filterInput = document.getElementById("adminFilterLokerInput");
@@ -972,38 +1047,46 @@ function renderAdminDaftarLoker() {
         const klikEmail = Number(item.klikEmail) || 0;
         const klikWeb = Number(item.klikWeb) || 0;
 
+        const idJs = escapeJsArg(item.id || "");
+        const posisiAman = escapeHTML(item.posisi || "");
+        const perusahaanAman = escapeHTML(item.perusahaan || "");
+        const wilayahAman = escapeHTML(item.wilayah || "");
+        const jenisKerjaAman = escapeHTML(item.jenisKerja || "Full Time");
+        const prefAman = escapeHTML(item.pref || "WFO");
+        const deadlineAman = escapeHTML(item.deadline || "-");
+
         const card = document.createElement("div");
         card.className = `loker-card ${isClosed ? 'closed' : ''}`;
         card.innerHTML = `
             <div class="card-top-row">
                 <div class="card-main-info">
                     <div class="card-top-info">
-                        <span>${statusLabel} <span class="job-type-tag">${item.jenisKerja}</span> &bull; <span style="font-weight:800; color:var(--color-primary);">${item.pref || 'WFO'}</span></span>
-                        <span>${item.wilayah}</span>
+                        <span>${statusLabel} <span class="job-type-tag">${jenisKerjaAman}</span> &bull; <span style="font-weight:800; color:var(--color-primary);">${prefAman}</span></span>
+                        <span>${wilayahAman}</span>
                     </div>
-                    <h2 class="loker-title">${item.posisi}</h2>
+                    <h2 class="loker-title">${posisiAman}</h2>
                 </div>
                 <div style="display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
-                    <button type="button" onclick="duplikatLowongan('${item.id}')" class="btn-mini-admin" style="background:#8b5cf6;" title="Duplikat Loker">Duplikat</button>
-                    <button type="button" onclick="editLowongan('${item.id}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit</button>
-                    <button type="button" onclick="hapusLowongan('${item.id}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>
+                    <button type="button" onclick="duplikatLowongan('${idJs}')" class="btn-mini-admin" style="background:#8b5cf6;" title="Duplikat Loker">Duplikat</button>
+                    <button type="button" onclick="editLowongan('${idJs}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit</button>
+                    <button type="button" onclick="hapusLowongan('${idJs}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>
                 </div>
             </div>
             <div class="card-company-row" style="margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
-                <span class="company-name">${item.perusahaan}</span>
-                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">Exp: ${item.deadline || '-'}</span>
+                <span class="company-name">${perusahaanAman}</span>
+                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">Exp: ${deadlineAman}</span>
             </div>
             <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(124, 58, 237, 0.08); border: 1px solid rgba(124, 58, 237, 0.25); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
                 <span style="font-weight: 900; color: #6d28d9;">Total Klik Lamar: ${totalKlik}x</span>
                 <span style="font-weight: 700; color: var(--text-muted);">WA: ${klikWa} &bull; Email: ${klikEmail} &bull; Web: ${klikWeb}</span>
             </div>
             <div class="admin-quick-actions" style="display: flex; gap: 5px; flex-wrap: wrap;">
-                <button type="button" onclick="toggleStatusBukaLowongan('${item.id}')" class="btn-mini-admin" style="background:${isClosed ? '#16a34a' : '#f59e0b'};">${isClosed ? 'Buka Lagi' : 'Tutup'}</button>
-                <button type="button" onclick="salinFormatShareById('${item.id}', 'wa')" class="btn-mini-admin" style="background:#22c55e;">Salin WA</button>
-                <button type="button" onclick="salinFormatShareById('${item.id}', 'tiktok')" class="btn-mini-admin" style="background:#0f172a;">TikTok</button>
-                <button type="button" onclick="unduhPosterById('${item.id}', '1:1')" class="btn-mini-admin" style="background:#10b981;">1:1</button>
-                <button type="button" onclick="unduhPosterById('${item.id}', '3:4')" class="btn-mini-admin" style="background:#0284c7;">3:4</button>
-                <button type="button" onclick="unduhPosterById('${item.id}', '9:16')" class="btn-mini-admin" style="background:#7c3aed;">9:16</button>
+                <button type="button" onclick="toggleStatusBukaLowongan('${idJs}')" class="btn-mini-admin" style="background:${isClosed ? '#16a34a' : '#f59e0b'};">${isClosed ? 'Buka Lagi' : 'Tutup'}</button>
+                <button type="button" onclick="salinFormatShareById('${idJs}', 'wa')" class="btn-mini-admin" style="background:#22c55e;">Salin WA</button>
+                <button type="button" onclick="salinFormatShareById('${idJs}', 'tiktok')" class="btn-mini-admin" style="background:#0f172a;">TikTok</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '1:1')" class="btn-mini-admin" style="background:#10b981;">1:1</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '3:4')" class="btn-mini-admin" style="background:#0284c7;">3:4</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '9:16')" class="btn-mini-admin" style="background:#7c3aed;">9:16</button>
             </div>
         `;
         container.appendChild(card);
@@ -1044,7 +1127,7 @@ function unduhPosterDariAdmin(rasio = "1:1") {
     const deadline = document.getElementById("adminDeadline").value || "Secepatnya";
     const email = document.getElementById("adminEmail").value.trim();
     const wa = document.getElementById("adminWa").value.trim();
-    
+
     let pendidikan = document.getElementById("adminPendidikanSelect").value;
     if (pendidikan === "Lainnya") {
         pendidikan = document.getElementById("adminPendidikanManual").value.trim() || "SMA/SMK Sederajat";
