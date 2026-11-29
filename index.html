@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Loker Baraya - Portal Lowongan Kerja Bandung Raya</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0000b3">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="https://i.imgur.com/s0IXADy.png">
     <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
@@ -443,7 +448,7 @@
             </div>
         </div>
 
-                <!-- KELOLA POSTINGAN LOWONGAN -->
+        <!-- KELOLA POSTINGAN LOWONGAN -->
         <div class="sub-header-desc brutal-card">
             <h2 class="sub-title">Kelola Postingan Lowongan</h2>
             <p>Salin teks promosi, unduh poster, buka kembali, edit, atau bersihkan loker kedaluwarsa.</p>
@@ -487,5 +492,13 @@
     <script src="firebase-config.js?v=18"></script>
     <script type="module" src="app.js?v=18"></script>
     <script type="module" src="admin.js?v=18"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .catch((err) => console.error('SW gagal terdaftar:', err));
+        });
+      }
+    </script>
 </body>
 </html>
