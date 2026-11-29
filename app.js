@@ -49,6 +49,16 @@ let db = null;
 let auth = null;
 let pendingSharedJobId = new URLSearchParams(window.location.search).get('id');
 
+function pastikanDbSiap() {
+    if (!db && window.firebaseConfig) {
+        const app = window.firebaseApp || initializeApp(window.firebaseConfig);
+        window.firebaseApp = app;
+        db = window.db || getFirestore(app);
+        window.db = db;
+    }
+    return db;
+}
+
 if (window.firebaseConfig) {
     try {
         const app = initializeApp(window.firebaseConfig);
@@ -536,7 +546,24 @@ function cekApakahClosed(loker) {
 // STATISTIK KLIK LAMAR (FIRESTORE INCREMENT)
 // =========================================
 async function catatStatistikKlikLamar(id, jenis) {
-    if (!id || !db) return;
+    const activeDb = pastikanDbSiap();
+    if (!id || !activeDb) return false;
+
+    const strId = String(id);
+
+    // Update optimistis di memori agar UI langsung responsif sebelum snapshot tiba
+    const targetItem = window.dataLoker.find(item => String(item.id) === strId);
+    if (targetItem) {
+        targetItem.totalKlikLamar = (Number(targetItem.totalKlikLamar) || 0) + 1;
+        if (jenis === 'wa') targetItem.klikWa = (Number(targetItem.klikWa) || 0) + 1;
+        else if (jenis === 'email') targetItem.klikEmail = (Number(targetItem.klikEmail) || 0) + 1;
+        else if (jenis === 'web') targetItem.klikWeb = (Number(targetItem.klikWeb) || 0) + 1;
+        renderStatistikBeranda();
+        tampilkanRekomendasi();
+        jalankanFilter();
+        if (typeof window.renderAdminDaftarLoker === 'function') window.renderAdminDaftarLoker();
+    }
+
     try {
         const updatePayload = {
             totalKlikLamar: increment(1)
@@ -545,20 +572,30 @@ async function catatStatistikKlikLamar(id, jenis) {
         else if (jenis === 'email') updatePayload.klikEmail = increment(1);
         else if (jenis === 'web') updatePayload.klikWeb = increment(1);
 
-        await updateDoc(doc(db, "loker", String(id)), updatePayload);
+        await updateDoc(doc(activeDb, "loker", strId), updatePayload);
+        return true;
     } catch (e) {
-        // Abaikan senyap jika offline
+        console.error("Gagal menambah counter klik lamaran di Firestore:", e);
+        if (e.code === "permission-denied") {
+            tampilkanNotifToast("Counter belum terekam: periksa izin update Firestore rules untuk publik.");
+        }
+        return false;
     }
 }
 
-function catatRiwayatLamaran(id, jenis = 'wa') {
+async function catatRiwayatLamaran(id, jenis = 'wa') {
     const strId = String(id);
-    catatStatistikKlikLamar(strId, jenis);
-
     if (!riwayatLamaran.includes(strId)) {
         riwayatLamaran.unshift(strId);
         localStorage.setItem('loker_riwayat', JSON.stringify(riwayatLamaran));
     }
+    return await catatStatistikKlikLamar(strId, jenis);
+}
+
+async function prosesLamarWhatsApp(id, nomorWA, pesanEncoded) {
+    await catatRiwayatLamaran(id, 'wa');
+    const urlWa = `https://wa.me/${nomorWA}?text=${encodeURIComponent(decodeURIComponent(pesanEncoded))}`;
+    window.open(urlWa, '_blank');
 }
 
 function renderRiwayatLamaran() {
@@ -935,7 +972,7 @@ function bukaDetail(id) {
         `;
     } else {
         let btnWaHTML = targetWa ? `
-            <a href="#" onclick="catatRiwayatLamaran('${item.id}', 'wa'); kirimWA('${targetWa}', '${encodeURIComponent(bodyLamaranResmi)}'); return false;" class="btn-apply-primary btn-wa-main">
+            <a href="#" onclick="prosesLamarWhatsApp('${item.id}', '${targetWa}', '${encodeURIComponent(bodyLamaranResmi)}'); return false;" class="btn-apply-primary btn-wa-main">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
                 ${isAlreadyApplied ? 'Kirim Ulang via WhatsApp' : 'Lamar via WhatsApp'}
             </a>` : '';
@@ -1322,6 +1359,7 @@ window.hapusGrupWADinamis = hapusGrupWADinamis;
 window.renderSavedJobs = renderSavedJobs;
 window.renderRiwayatLamaran = renderRiwayatLamaran;
 window.catatRiwayatLamaran = catatRiwayatLamaran;
+window.prosesLamarWhatsApp = prosesLamarWhatsApp;
 window.gantiTabNavigasi = gantiTabNavigasi;
 window.toggleDarkMode = toggleDarkMode;
 window.toggleHamburgerMenu = toggleHamburgerMenu;
