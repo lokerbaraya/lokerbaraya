@@ -1,11 +1,12 @@
-const CACHE_NAME = 'loker-baraya-pwa-v1';
+const CACHE_NAME = 'loker-baraya-pwa-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
   '/admin.js',
-  '/manifest.json'
+  '/manifest.json',
+  '/icon-lb.jpg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -33,7 +34,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Lewati request ke API/Firestore agar data selalu real-time
   if (
     event.request.url.includes('firestore.googleapis.com') ||
     event.request.url.includes('identitytoolkit.googleapis.com')
