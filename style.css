@@ -826,3 +826,229 @@ body.dark-mode .confirm-delete-desc {
     transform: scale(0.98);
     opacity: 0.92;
 }
+/* =========================================
+   PANEL ADMIN COMPACT (LOKER & KELOLA PT)
+   ========================================= */
+.admin-compact-list {
+    gap: 8px;
+}
+
+.admin-stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.admin-stat-pill {
+    padding: 7px 6px;
+    border-radius: 11px;
+    text-align: center;
+}
+
+.admin-stat-val {
+    font-size: 15px;
+    font-weight: 900;
+    line-height: 1.15;
+}
+
+.admin-stat-lbl {
+    font-size: 9px;
+    font-weight: 800;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.admin-compact-search {
+    padding: 8px 11px;
+    font-size: 12px;
+    border-radius: 10px;
+}
+
+.admin-loker-card {
+    padding: 11px 12px;
+    border-radius: 13px;
+}
+
+.admin-loker-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.admin-loker-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.admin-loker-tags {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    font-size: 10px;
+    margin-bottom: 3px;
+}
+
+.admin-loker-pref {
+    font-weight: 800;
+    color: var(--color-primary);
+}
+
+.admin-loker-loc {
+    color: var(--text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+}
+
+.admin-loker-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-main);
+    line-height: 1.25;
+    margin-bottom: 0;
+}
+
+.admin-loker-top-btns {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.admin-loker-subrow {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11px;
+}
+
+.admin-loker-pt {
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-loker-exp {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.admin-loker-stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: rgba(124, 58, 237, 0.08);
+    border: 1px solid rgba(124, 58, 237, 0.22);
+    border-radius: 8px;
+    padding: 4px 8px;
+    margin-bottom: 6px;
+    font-size: 10px;
+    flex-wrap: wrap;
+}
+
+.admin-loker-stats-total {
+    font-weight: 900;
+    color: #6d28d9;
+}
+
+body.dark-mode .admin-loker-stats-total {
+    color: #c4b5fd;
+}
+
+.admin-loker-stats-detail {
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.admin-loker-actions {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.admin-btn-compact {
+    padding: 5px 6px;
+    font-size: 10px;
+    border-radius: 7px;
+    white-space: nowrap;
+}
+
+.admin-loker-actions .admin-btn-compact {
+    padding: 5px 2px;
+    text-align: center;
+}
+
+.admin-pt-toolbar {
+    margin-bottom: 8px;
+}
+
+.admin-pt-card {
+    padding: 9px 11px;
+    border-radius: 12px;
+}
+
+.admin-pt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.admin-pt-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+}
+
+.admin-pt-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    font-size: 12px;
+}
+
+.admin-pt-meta {
+    min-width: 0;
+    flex: 1;
+}
+
+.admin-pt-name {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-pt-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-pt-actions {
+    display: flex;
+    gap: 5px;
+    flex-shrink: 0;
+}
