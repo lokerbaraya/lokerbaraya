@@ -4,13 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Loker Baraya - Portal Lowongan Kerja Bandung Raya</title>
-    <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#0000b3">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-        <link rel="icon" type="image/png" href="/icon-lb.png">
-    <link rel="apple-touch-icon" href="/icon-lb.png">
-    <link rel="stylesheet" href="style.css?v=18">
+    <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -397,6 +391,10 @@
                 <label>Website Resmi</label>
                 <input type="text" id="adminWebsite" class="search-input" style="padding-left: 12px;" placeholder="https://perusahaan.co.id">
             </div>
+            <div class="form-group-custom">
+                <label>Link Form Loker (Google Form / Form Khusus)</label>
+                <input type="url" id="adminFormLoker" class="search-input" style="padding-left: 12px;" placeholder="https://forms.gle/...">
+            </div>
 
             <!-- KETERANGAN LOKER CHECKBOX -->
             <div class="form-group-custom" style="background: var(--summary-bg); padding: 12px; border: 1.5px dashed var(--border-color); border-radius: 12px;">
@@ -418,7 +416,7 @@
             <button type="button" onclick="simpanLowonganAdmin()" class="btn-simpan-profil" id="adminBtnSubmit" style="background: #ef4444; margin-top: 10px;">
                 + Publikasikan
             </button>
-            <button type="button" onclick="resetFormAdmin()" class="btn-simpan-profil hidden" id="adminBtnCancel" style="background: #64748b; margin-top: 8px;">
+            <button type="button" onclick="resetFormAdmin(true)" class="btn-simpan-profil hidden" id="adminBtnCancel" style="background: #64748b; margin-top: 8px;">
                 Batal Edit
             </button>
             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px;">
@@ -490,16 +488,8 @@
 
     <canvas id="posterCanvas" width="1080" height="1080" style="display: none;"></canvas>
 
-    <script src="firebase-config.js?v=18"></script>
-    <script type="module" src="app.js?v=18"></script>
-    <script type="module" src="admin.js?v=18"></script>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js')
-            .catch((err) => console.error('SW gagal terdaftar:', err));
-        });
-      }
-    </script>
+    <script src="firebase-config.js?v=19"></script>
+    <script type="module" src="app.js?v=19"></script>
+    <script type="module" src="admin.js?v=19"></script>
 </body>
 </html>
