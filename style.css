@@ -568,10 +568,44 @@ body.dark-mode .bottom-nav-item.active { background: #1e293b; color: #60a5fa; }
 
 .custom-popup-overlay { position: fixed; inset: 0; background: rgba(9, 13, 22, 0.72); backdrop-filter: blur(4px); z-index: 980; display: flex; justify-content: center; align-items: center; padding: 16px; }
 .custom-popup-card { background: var(--card-bg); color: var(--text-main); width: 100%; max-width: 420px; border: 1px solid var(--border-color); border-radius: 20px; padding: 20px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25); }
-.custom-popup-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 14px; gap: 10px; }
-.custom-popup-title { font-size: 15px; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 8px; }
+.custom-popup-header {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-bottom: 1px solid var(--border-color);
+    padding: 0 36px 12px 36px;
+    margin-bottom: 14px;
+}
+.custom-popup-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text-main);
+    text-align: center;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+}
 .custom-popup-title.danger { color: #ef4444; }
-.custom-popup-close { background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-main); width: 30px; height: 30px; border-radius: 50%; font-size: 16px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.custom-popup-close {
+    position: absolute;
+    right: 0;
+    top: 0;
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
 .custom-popup-body { font-size: 13px; color: var(--text-muted); line-height: 1.55; font-weight: 500; margin-bottom: 16px; }
 .custom-popup-info-box { background: var(--summary-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: var(--text-main); }
 .custom-popup-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -586,6 +620,96 @@ body.dark-mode .bottom-nav-item.active { background: #1e293b; color: #60a5fa; }
 .btn-popup-confirm { background: var(--color-primary); color: #ffffff; }
 .btn-popup-danger { background: #ef4444; color: #ffffff; }
 .btn-popup-success { background: #16a34a; color: #ffffff; }
+
+/* =========================================
+   WELCOME POPUP & KOTAK WARNING TRANSPARAN
+   ========================================= */
+.welcome-popup-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+}
+
+.welcome-popup-lead {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--text-main);
+}
+
+.welcome-warning-box {
+    width: 100%;
+    text-align: center;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1.5px solid rgba(239, 68, 68, 0.38);
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+
+body.dark-mode .welcome-warning-box {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(248, 113, 113, 0.42);
+}
+
+.welcome-warning-title {
+    font-size: 12px;
+    font-weight: 900;
+    text-align: center;
+    color: #b91c1c;
+    margin-bottom: 3px;
+}
+
+body.dark-mode .welcome-warning-title {
+    color: #fca5a5;
+}
+
+.welcome-warning-text {
+    font-size: 11.5px;
+    font-weight: 800;
+    line-height: 1.45;
+    text-align: center;
+    color: #991b1b;
+}
+
+body.dark-mode .welcome-warning-text {
+    color: #fecaca;
+}
+
+.welcome-wa-btn {
+    display: block;
+    width: 100%;
+    text-align: center;
+    text-decoration: none;
+    background: #16a34a;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 9px 12px;
+    border-radius: 10px;
+}
+
+.welcome-dont-show-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    cursor: pointer;
+    margin-top: 2px;
+}
+
+.welcome-dont-show-label input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--color-primary, #1d4ed8);
+}
 
 .detail-info-card {
     background: var(--summary-bg);
