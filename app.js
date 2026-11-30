@@ -211,6 +211,38 @@ function buatTemplateLamaranResmi(perusahaan, posisi) {
 }
 
 // =========================================
+// HELPER CEKLIS HIJAU (DESKRIPSI, BENEFIT & KUALIFIKASI)
+// =========================================
+function normalisasiDaftarPoin(input) {
+    if (!input) return [];
+    if (Array.isArray(input)) {
+        return input
+            .map(item => String(item || "").replace(/^[\s•\-\*]+/, "").trim())
+            .filter(Boolean);
+    }
+    return String(input)
+        .split(/\r?\n|•|;/)
+        .map(item => item.replace(/^[\s•\-\*]+/, "").trim())
+        .filter(Boolean);
+}
+
+function renderCeklisHijau(input, teksKosong = "Mengikuti ketentuan perusahaan.") {
+    const daftar = normalisasiDaftarPoin(input);
+    if (daftar.length === 0) {
+        return `<div class="loker-check-empty">${teksKosong}</div>`;
+    }
+
+    const itemsHTML = daftar.map(poin => `
+        <div class="loker-check-item">
+            <span class="loker-check-icon" aria-hidden="true">✓</span>
+            <span class="loker-check-text">${poin}</span>
+        </div>
+    `).join("");
+
+    return `<div class="loker-check-list">${itemsHTML}</div>`;
+}
+
+// =========================================
 // STATISTIK BERANDA (TOTAL LOKER, AKTIF, PELAMAR)
 // =========================================
 function renderStatistikBeranda() {
@@ -551,13 +583,13 @@ async function catatStatistikKlikLamar(id, jenis) {
 
     const strId = String(id);
 
-    // Update optimistis di memori agar UI langsung responsif sebelum snapshot tiba
     const targetItem = window.dataLoker.find(item => String(item.id) === strId);
     if (targetItem) {
         targetItem.totalKlikLamar = (Number(targetItem.totalKlikLamar) || 0) + 1;
         if (jenis === 'wa') targetItem.klikWa = (Number(targetItem.klikWa) || 0) + 1;
         else if (jenis === 'email') targetItem.klikEmail = (Number(targetItem.klikEmail) || 0) + 1;
         else if (jenis === 'web') targetItem.klikWeb = (Number(targetItem.klikWeb) || 0) + 1;
+        else if (jenis === 'form') targetItem.klikForm = (Number(targetItem.klikForm) || 0) + 1;
         renderStatistikBeranda();
         tampilkanRekomendasi();
         jalankanFilter();
@@ -571,6 +603,7 @@ async function catatStatistikKlikLamar(id, jenis) {
         if (jenis === 'wa') updatePayload.klikWa = increment(1);
         else if (jenis === 'email') updatePayload.klikEmail = increment(1);
         else if (jenis === 'web') updatePayload.klikWeb = increment(1);
+        else if (jenis === 'form') updatePayload.klikForm = increment(1);
 
         await updateDoc(doc(activeDb, "loker", strId), updatePayload);
         return true;
@@ -596,6 +629,20 @@ async function prosesLamarWhatsApp(id, nomorWA, pesanEncoded) {
     await catatRiwayatLamaran(id, 'wa');
     const urlWa = `https://wa.me/${nomorWA}?text=${encodeURIComponent(decodeURIComponent(pesanEncoded))}`;
     window.open(urlWa, '_blank');
+}
+
+async function prosesLamarWebsite(id, urlWeb) {
+    if (!urlWeb) return;
+    await catatRiwayatLamaran(id, 'web');
+    const finalUrl = urlWeb.startsWith("http") ? urlWeb : "https://" + urlWeb;
+    window.open(finalUrl, '_blank', 'noopener,noreferrer');
+}
+
+async function prosesLamarForm(id, urlForm) {
+    if (!urlForm) return;
+    await catatRiwayatLamaran(id, 'form');
+    const finalUrl = urlForm.startsWith("http") ? urlForm : "https://" + urlForm;
+    window.open(finalUrl, '_blank', 'noopener,noreferrer');
 }
 
 function renderRiwayatLamaran() {
@@ -801,7 +848,7 @@ function ambilProfilPT(namaPerusahaan) {
         profilPt: `${namaPerusahaan} adalah perusahaan mitra resmi.`,
         email: "hrd@perusahaan.com",
         alamat: "Bandung Raya",
-        website: "https://perusahaan.co.id",
+        website: "",
         wa: "6282310488401",
         verified: false
     };
@@ -946,7 +993,9 @@ function bukaDetail(id) {
         document.body.appendChild(modal);
     }
 
-    let syaratHTML = Array.isArray(item.syarat) ? item.syarat.map(s => `<li>${s}</li>`).join('') : `<li>${item.syarat}</li>`;
+    const deskripsiHTML = renderCeklisHijau(item.deskripsi, "Informasi deskripsi pekerjaan belum dicantumkan.");
+    const benefitHTML = renderCeklisHijau(item.benefit, "Sesuai ketentuan perusahaan.");
+    const syaratHTML = renderCeklisHijau(item.syarat, "Mengikuti ketentuan perusahaan.");
     const linkMaps = item.maps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.perusahaan + " " + item.wilayah)}`;
     
     const teksShareTemplate = `Informasi Lowongan Kerja 💼✨\n\n🏢 Perusahaan : ${item.perusahaan}\n👷‍♂️ Posisi : ${item.posisi}\n🎓 Pendidikan : ${item.pendidikan}\n\n💥 Kesempatan kerja untuk kamu yang ingin langsung kerja tanpa ribet!\n\n👉 Daftar sekarang sebelum kuota penuh\n${linkPostingan}`;
@@ -958,6 +1007,8 @@ function bukaDetail(id) {
 
     const linkEmail = `mailto:${targetEmail}?subject=${encodeURIComponent(targetSubjek)}&body=${encodeURIComponent(bodyLamaranResmi)}`;
     const targetWa = item.wa || "";
+    const targetWebsite = (item.website || profil.website || "").trim();
+    const targetFormLoker = (item.formLoker || "").trim();
 
     const isSaved = savedJobs.includes(String(item.id));
     const bookmarkBtnText = isSaved ? 'Tersimpan di Favorit' : 'Simpan ke Favorit';
@@ -983,13 +1034,27 @@ function bukaDetail(id) {
                 ${isAlreadyApplied ? 'Kirim Ulang via Email' : 'Lamar via Email'}
             </a>` : '';
 
-        primaryApplyHTML = `<div class="primary-apply-stack">${btnWaHTML}${btnEmailHTML}</div>`;
+        let btnWebHTML = targetWebsite ? `
+            <a href="#" onclick="prosesLamarWebsite('${item.id}', '${targetWebsite.replace(/'/g, "\\'")}'); return false;" class="btn-apply-primary btn-web-main">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                ${isAlreadyApplied ? 'Buka Lagi Website Resmi PT' : 'Lamar via Website Resmi'}
+            </a>` : '';
+
+        let btnFormHTML = targetFormLoker ? `
+            <a href="#" onclick="prosesLamarForm('${item.id}', '${targetFormLoker.replace(/'/g, "\\'")}'); return false;" class="btn-apply-primary btn-form-main">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                ${isAlreadyApplied ? 'Buka Lagi Form Loker' : 'Lamar via Form Loker'}
+            </a>` : '';
+
+        primaryApplyHTML = `<div class="primary-apply-stack">${btnWaHTML}${btnEmailHTML}${btnWebHTML}${btnFormHTML}</div>`;
     }
 
-    const deskripsiTeks = (item.deskripsi && item.deskripsi.trim() !== "") ? item.deskripsi.trim() : "Informasi deskripsi pekerjaan belum dicantumkan.";
-    const benefitTeks = (item.benefit && item.benefit.trim() !== "") ? item.benefit.trim() : "Sesuai ketentuan perusahaan.";
-    const websiteLinkHTML = item.website
-        ? `: <a href="${item.website.startsWith('http') ? item.website : 'https://' + item.website}" target="_blank" onclick="catatRiwayatLamaran('${item.id}', 'web')" style="color:var(--color-primary); text-decoration:underline;">${item.website}</a>`
+    const websiteLinkHTML = targetWebsite
+        ? `: <a href="${targetWebsite.startsWith('http') ? targetWebsite : 'https://' + targetWebsite}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'web')" style="color:var(--color-primary); text-decoration:underline;">${targetWebsite}</a>`
+        : ': -';
+
+    const formLokerLinkHTML = targetFormLoker
+        ? `: <a href="${targetFormLoker.startsWith('http') ? targetFormLoker : 'https://' + targetFormLoker}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'form')" style="color:var(--color-primary); text-decoration:underline;">${targetFormLoker}</a>`
         : ': -';
 
     modal.innerHTML = `
@@ -1022,19 +1087,20 @@ function bukaDetail(id) {
             </div>
 
             <div class="section-box-title">Deskripsi Pekerjaan</div>
-            <div class="detail-info-card">${deskripsiTeks}</div>
+            <div class="detail-info-card">${deskripsiHTML}</div>
 
             <div class="section-box-title">Benefit & Fasilitas</div>
-            <div class="detail-benefit-card">${benefitTeks}</div>
+            <div class="detail-benefit-card">${benefitHTML}</div>
 
             <div class="section-box-title">Kualifikasi Persyaratan</div>
-            <ul class="syarat-list">${syaratHTML}</ul>
+            <div class="detail-kualifikasi-card">${syaratHTML}</div>
 
             <div class="section-box-title">Kontak & Alamat</div>
             <div class="apply-box">
                 <div class="apply-row"><div class="apply-label">Email</div><div class="apply-val">: ${targetEmail || '-'}</div></div>
                 <div class="apply-row"><div class="apply-label">WhatsApp</div><div class="apply-val">: ${targetWa || '-'}</div></div>
                 <div class="apply-row"><div class="apply-label">Website</div><div class="apply-val">${websiteLinkHTML}</div></div>
+                <div class="apply-row"><div class="apply-label">Form Loker</div><div class="apply-val">${formLokerLinkHTML}</div></div>
             </div>
 
             <div class="safety-banner-box">
@@ -1252,6 +1318,11 @@ function bukaDetailPT(namaPerusahaan) {
         </div>
     `).join('') : `<p style="font-size: 12px; color: var(--text-muted); font-style: italic; margin-top: 6px;">Belum ada lowongan aktif saat ini.</p>`;
 
+    const webPt = (pt.website || "").trim();
+    const webPtHTML = webPt
+        ? `<a href="${webPt.startsWith('http') ? webPt : 'https://' + webPt}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); text-decoration: underline;">: ${webPt}</a>`
+        : ': -';
+
     let modal = document.getElementById("detailModal");
     if (!modal) {
         modal = document.createElement("div");
@@ -1278,7 +1349,7 @@ function bukaDetailPT(namaPerusahaan) {
             <div class="summary-table">
                 <div class="summary-row"><div class="summary-label">Profil</div><div class="summary-value" style="font-weight: normal; font-size: 12px;">: ${pt.profilPt}</div></div>
                 <div class="summary-row"><div class="summary-label">Alamat</div><div class="summary-value" style="font-weight: normal; font-size: 12px;">: ${pt.alamat}</div></div>
-                <div class="summary-row"><div class="summary-label">Website</div><div class="summary-value" style="font-size: 12px;"><a href="${pt.website}" target="_blank" style="color: var(--color-primary); text-decoration: underline;">: ${pt.website}</a></div></div>
+                <div class="summary-row"><div class="summary-label">Website</div><div class="summary-value" style="font-size: 12px;">${webPtHTML}</div></div>
             </div>
 
             <div class="section-box-title">Lowongan Tersedia (${lokerPtList.length})</div>
@@ -1326,7 +1397,7 @@ function bukaInfoModal(jenis) {
         judul = "Pusat Bantuan";
         kontenHTML = `
             <div style="margin-bottom: 8px; font-weight: 800; color: var(--text-main);">Pertanyaan Umum (FAQ):</div>
-            <div style="margin-bottom: 6px;">&bull; <i>Bagaimana cara melamar kerja?</i><br>Klik salah satu lowongan, lalu tekan tombol Lamar via WhatsApp atau Lamar via Email untuk melamar langsung ke HRD.</div>
+            <div style="margin-bottom: 6px;">&bull; <i>Bagaimana cara melamar kerja?</i><br>Klik salah satu lowongan, lalu tekan tombol Lamar via WhatsApp, Lamar via Email, Lamar via Website Resmi, atau Lamar via Form Loker untuk melamar langsung ke HRD.</div>
             <div style="margin-top: 10px;">Butuh bantuan lebih lanjut? Bergabunglah ke grup WhatsApp komunitas Loker Baraya.</div>
         `;
     }
@@ -1360,6 +1431,8 @@ window.renderSavedJobs = renderSavedJobs;
 window.renderRiwayatLamaran = renderRiwayatLamaran;
 window.catatRiwayatLamaran = catatRiwayatLamaran;
 window.prosesLamarWhatsApp = prosesLamarWhatsApp;
+window.prosesLamarWebsite = prosesLamarWebsite;
+window.prosesLamarForm = prosesLamarForm;
 window.gantiTabNavigasi = gantiTabNavigasi;
 window.toggleDarkMode = toggleDarkMode;
 window.toggleHamburgerMenu = toggleHamburgerMenu;
