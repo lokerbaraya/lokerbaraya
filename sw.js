@@ -1,4 +1,4 @@
-const CACHE_NAME = 'loker-baraya-pwa-v3';
+const CACHE_NAME = 'loker-baraya-pwa-v6';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
