@@ -1,4 +1,4 @@
-const CACHE_NAME = 'loker-baraya-pwa-v6';
+const CACHE_NAME = 'loker-baraya-pwa-v7';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -6,7 +6,7 @@ const ASSETS_TO_CACHE = [
   '/app.js',
   '/admin.js',
   '/manifest.json',
-  '/icon-lb.jpg'
+  '/icon-lb.png'
 ];
 
 self.addEventListener('install', (event) => {
