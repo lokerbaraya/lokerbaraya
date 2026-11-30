@@ -3,7 +3,93 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, increment } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getAuth, onAuthStateChanged, getRedirectResult } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
-localStorage.removeItem('loker_admin_session');
+function bacaStorageAman(key, fallback = null) {
+    try {
+        return localStorage.getItem(key);
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function tulisStorageAman(key, value) {
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function hapusStorageAman(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch (_) {
+        // abaikan jika storage diblokir
+    }
+}
+
+function parseJsonAman(raw, fallback) {
+    if (!raw) return fallback;
+    try {
+        return JSON.parse(raw);
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function tampilkanErrorAppAman(judul, pesan) {
+    try {
+        if (!document.body) return;
+        let box = document.getElementById("lokerDebugErrorBanner");
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "lokerDebugErrorBanner";
+            box.style.cssText = [
+                "position:fixed",
+                "top:8px",
+                "left:8px",
+                "right:8px",
+                "z-index:99999",
+                "background:#fef2f2",
+                "color:#991b1b",
+                "border:2px solid #ef4444",
+                "border-radius:10px",
+                "padding:10px 12px",
+                "font-family:sans-serif",
+                "font-size:12px",
+                "font-weight:700",
+                "box-shadow:0 6px 20px rgba(0,0,0,0.25)",
+                "word-break:break-word"
+            ].join(";");
+            document.body.appendChild(box);
+        }
+        box.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+                <span>⚠️ ${String(judul || "Error")}</span>
+                <button type="button" onclick="this.parentElement.parentElement.remove()" style="background:#ef4444;color:#fff;border:none;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800;cursor:pointer;">Tutup</button>
+            </div>
+            <div style="font-weight:600;color:#7f1d1d;">${String(pesan || "")}</div>
+        `;
+    } catch (_) {
+        // abaikan jika DOM belum siap
+    }
+}
+
+window.addEventListener("error", (event) => {
+    const msg = event?.message || "Terjadi error skrip";
+    const src = event?.filename ? ` (${event.filename.split("/").pop()}:${event.lineno || 0})` : "";
+    tampilkanErrorAppAman("Error JavaScript", msg + src);
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+    const reason = event?.reason?.message || String(event?.reason || "Promise gagal");
+    tampilkanErrorAppAman("Error Async / Module", reason);
+});
+
+hapusStorageAman('loker_admin_session');
+
+const WELCOME_POPUP_STORAGE_KEY = "lokerbaraya_welcome_dismissed_date";
+const WELCOME_WA_GROUP_LINK = "https://chat.whatsapp.com/EzaO1H3hmAxJUYPirKmTKr?s=cl&p=a&iam=2";
 
 const defaultDataProfilPT = [
     {
@@ -34,14 +120,13 @@ const defaultDataProfilPT = [
     }
 ];
 
-// Muat cache lokal lebih dulu agar loker langsung tampil instan
-const cachedPT = JSON.parse(localStorage.getItem('loker_cache_pt') || 'null');
-const cachedLoker = JSON.parse(localStorage.getItem('loker_cache_data') || 'null');
+const cachedPT = parseJsonAman(bacaStorageAman('loker_cache_pt', null), null);
+const cachedLoker = parseJsonAman(bacaStorageAman('loker_cache_data', null), null);
 
 window.dataProfilPT = Array.isArray(cachedPT) && cachedPT.length > 0 ? cachedPT : [...defaultDataProfilPT];
 window.dataLoker = Array.isArray(cachedLoker) ? cachedLoker : [];
 window.daftarGrupWA = [
-    { id: "default-wa-1", nama: "Grup WhatsApp Loker #1", link: "https://chat.whatsapp.com/L2ZF6sBp9ZJFRxbZdlBa7r?s=cl&p=a&mlu=4&ilr=4&iam=2" }
+    { id: "default-wa-1", nama: "Grup WhatsApp Loker #1", link: WELCOME_WA_GROUP_LINK }
 ];
 window.isAdminLoggedIn = false;
 
@@ -51,10 +136,14 @@ let pendingSharedJobId = new URLSearchParams(window.location.search).get('id');
 
 function pastikanDbSiap() {
     if (!db && window.firebaseConfig) {
-        const app = window.firebaseApp || initializeApp(window.firebaseConfig);
-        window.firebaseApp = app;
-        db = window.db || getFirestore(app);
-        window.db = db;
+        try {
+            const app = window.firebaseApp || initializeApp(window.firebaseConfig);
+            window.firebaseApp = app;
+            db = window.db || getFirestore(app);
+            window.db = db;
+        } catch (err) {
+            console.error("pastikanDbSiap error:", err);
+        }
     }
     return db;
 }
@@ -93,7 +182,7 @@ if (window.firebaseConfig) {
                 const listPT = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
                 if (listPT.length > 0) {
                     window.dataProfilPT = listPT;
-                    localStorage.setItem('loker_cache_pt', JSON.stringify(listPT));
+                    tulisStorageAman('loker_cache_pt', JSON.stringify(listPT));
                 } else {
                     window.dataProfilPT = [...defaultDataProfilPT];
                 }
@@ -111,7 +200,7 @@ if (window.firebaseConfig) {
             (snapshot) => {
                 const rawList = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
                 window.dataLoker = rawList.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-                localStorage.setItem('loker_cache_data', JSON.stringify(window.dataLoker));
+                tulisStorageAman('loker_cache_data', JSON.stringify(window.dataLoker));
 
                 renderStatistikBeranda();
                 tampilkanRekomendasi();
@@ -150,6 +239,7 @@ if (window.firebaseConfig) {
         );
     } catch (err) {
         console.error("Firebase Init Error:", err);
+        tampilkanErrorAppAman("Firebase Init Error", err?.message || String(err));
     }
 }
 
@@ -162,8 +252,11 @@ let keywordPencarian = "";
 let halamanAktif = 1;
 const itemPerHalaman = 5;
 
-let savedJobs = JSON.parse(localStorage.getItem('loker_saved')) || [];
-let riwayatLamaran = JSON.parse(localStorage.getItem('loker_riwayat')) || [];
+let savedJobs = parseJsonAman(bacaStorageAman('loker_saved', '[]'), []);
+if (!Array.isArray(savedJobs)) savedJobs = [];
+
+let riwayatLamaran = parseJsonAman(bacaStorageAman('loker_riwayat', '[]'), []);
+if (!Array.isArray(riwayatLamaran)) riwayatLamaran = [];
 
 const svgMoon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
 const svgSun = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
@@ -195,24 +288,185 @@ document.addEventListener("DOMContentLoaded", () => {
             if (e.key === 'Enter') jalankanPencarianUtama();
         });
     }
+
+    setTimeout(() => {
+        tampilkanWelcomePopupOtomatis();
+    }, 350);
 });
 
-// =========================================
-// TEMPLATE SURAT LAMARAN RESMI (WA & EMAIL)
-// =========================================
+function tampilkanWelcomePopupOtomatis() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("id")) return;
+
+    const hariIni = new Date().toISOString().slice(0, 10);
+    const sudahDitutupHariIni = bacaStorageAman(WELCOME_POPUP_STORAGE_KEY) === hariIni;
+    if (sudahDitutupHariIni) return;
+
+    const linkGrup = WELCOME_WA_GROUP_LINK;
+    if (typeof bukaCustomPopup !== "function") return;
+
+    bukaCustomPopup({
+        judul: "Selamat Datang di Loker Baraya",
+        isiHTML: `
+            <div class="welcome-popup-box">
+                <p class="welcome-popup-lead">
+                    Pejuang kerja Bandung Raya, Cimahi &amp; KBB, yuk gabung grup <strong>Loker Baraya 🔥</strong> buat update loker harian &amp; tukar info bareng!
+                </p>
+                <div class="welcome-warning-box">
+                    <div class="welcome-warning-title">‼️ Hati-Hati Penipuan ‼️</div>
+                    <div class="welcome-warning-text">
+                        Melamar kerja 100% gratis. Waspada jika ada yang minta biaya/transfer.
+                    </div>
+                </div>
+                <a href="${linkGrup}" target="_blank" rel="noopener noreferrer" class="welcome-wa-btn">
+                    Info Loker Cimahi &amp; KBB 🔥
+                </a>
+                <label class="welcome-dont-show-label">
+                    <input type="checkbox" id="welcomeJanganTampilkanHariIni" checked>
+                    <span>Jangan tampilkan lagi hari ini</span>
+                </label>
+            </div>
+        `,
+        tombolBatal: "",
+        tombolOk: "Mulai Cari Loker",
+        kelasTombolOk: "btn-popup-confirm",
+        onConfirm: () => {
+            const centang = document.getElementById("welcomeJanganTampilkanHariIni");
+            if (centang && centang.checked) {
+                tulisStorageAman(WELCOME_POPUP_STORAGE_KEY, hariIni);
+            }
+            return true;
+        }
+    });
+}
+
+function ekstrakTanggalIsoDeadline(rawDeadline) {
+    const str = String(rawDeadline || "").trim();
+    if (!str) return "";
+    const lower = str.toLowerCase();
+    if (["secepatnya", "tanpa deadline", "tidak ada deadline", "unlimited", "s/d kuota penuh", "-"].includes(lower)) {
+        return "";
+    }
+    const matchIso = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (matchIso) return matchIso[1];
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toISOString().split("T")[0];
+    }
+    return str;
+}
+
+function hitungSisaHariDeadline(rawDeadline) {
+    const iso = ekstrakTanggalIsoDeadline(rawDeadline);
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+
+    const todayIso = new Date().toISOString().split("T")[0];
+    const [y1, m1, d1] = todayIso.split("-").map(Number);
+    const [y2, m2, d2] = iso.split("-").map(Number);
+
+    const utcToday = Date.UTC(y1, m1 - 1, d1);
+    const utcTarget = Date.UTC(y2, m2 - 1, d2);
+    return Math.round((utcTarget - utcToday) / 86400000);
+}
+
+function cekApakahClosed(loker) {
+    if (!loker || loker.buka === false) return true;
+    const sisaHari = hitungSisaHariDeadline(loker.deadline);
+    if (sisaHari === null) return false;
+    return sisaHari < 0;
+}
+
+function ambilMetaDeadline(loker) {
+    const isClosedManual = loker?.buka === false;
+    const iso = ekstrakTanggalIsoDeadline(loker?.deadline);
+    const sisaHari = hitungSisaHariDeadline(loker?.deadline);
+
+    if (isClosedManual) {
+        return {
+            isClosed: true,
+            hasDeadline: Boolean(iso),
+            badgeText: "Tutup",
+            detailText: iso ? `${iso} (Ditutup)` : "Tanpa Deadline (Ditutup)",
+            bg: "#fee2e2",
+            color: "#b91c1c",
+            border: "#fecaca"
+        };
+    }
+
+    if (!iso || sisaHari === null) {
+        return {
+            isClosed: false,
+            hasDeadline: false,
+            badgeText: "Tanpa Deadline",
+            detailText: "Tanpa Deadline (Buka Terus)",
+            bg: "#f0fdf4",
+            color: "#15803d",
+            border: "#bbf7d0"
+        };
+    }
+
+    if (sisaHari < 0) {
+        return {
+            isClosed: true,
+            hasDeadline: true,
+            badgeText: "Berakhir",
+            detailText: `${iso} (Berakhir)`,
+            bg: "#fee2e2",
+            color: "#b91c1c",
+            border: "#fecaca"
+        };
+    }
+
+    if (sisaHari === 0) {
+        return {
+            isClosed: false,
+            hasDeadline: true,
+            badgeText: "Deadline Hari Ini",
+            detailText: `${iso} (Hari Ini)`,
+            bg: "#ffedd5",
+            color: "#c2410c",
+            border: "#fed7aa"
+        };
+    }
+
+    if (sisaHari <= 3) {
+        return {
+            isClosed: false,
+            hasDeadline: true,
+            badgeText: `H-${sisaHari} Deadline`,
+            detailText: `${iso} (${sisaHari} hari lagi)`,
+            bg: "#fef3c7",
+            color: "#b45309",
+            border: "#fde68a"
+        };
+    }
+
+    return {
+        isClosed: false,
+        hasDeadline: true,
+        badgeText: `Deadline ${iso}`,
+        detailText: `${iso} (${sisaHari} hari lagi)`,
+        bg: "#eff6ff",
+        color: "#1d4ed8",
+        border: "#bfdbfe"
+    };
+}
+
+function renderBadgeDeadlineHTML(loker) {
+    const meta = ambilMetaDeadline(loker);
+    return `<span style="display:inline-flex;align-items:center;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:${meta.bg};color:${meta.color};border:1px solid ${meta.border};line-height:1.2;">${meta.badgeText}</span>`;
+}
+
 function buatTemplateLamaranResmi(perusahaan, posisi) {
-    const savedNama = localStorage.getItem("loker_nama") || "Pelamar";
-    const savedWa = localStorage.getItem("loker_wa") || "-";
-    const savedPendidikan = localStorage.getItem("loker_pendidikan") || "-";
-    const savedDomisili = localStorage.getItem("loker_domisili") || "-";
-    const savedKeahlian = localStorage.getItem("loker_keahlian") || "-";
+    const savedNama = bacaStorageAman("loker_nama") || "Pelamar";
+    const savedWa = bacaStorageAman("loker_wa") || "-";
+    const savedPendidikan = bacaStorageAman("loker_pendidikan") || "-";
+    const savedDomisili = bacaStorageAman("loker_domisili") || "-";
+    const savedKeahlian = bacaStorageAman("loker_keahlian") || "-";
 
     return `Yth. Bapak/Ibu HRD ${perusahaan}\ndi Tempat\n\nDengan hormat,\n\nSehubungan dengan informasi lowongan pekerjaan yang saya peroleh melalui portal Loker Baraya, saya yang bertanda tangan di bawah ini:\n\n• Nama : ${savedNama}\n• Pendidikan : ${savedPendidikan || '-'}\n• Domisili : ${savedDomisili || '-'}\n• Keahlian/Pengalaman : ${savedKeahlian || '-'}\n• No. WhatsApp : ${savedWa || '-'}\n\nBermaksud mengajukan lamaran kerja untuk menempati posisi ${posisi} di ${perusahaan}. Saya siap bekerja secara disiplin, bertanggung jawab, dan mengikuti seluruh tahapan seleksi.\n\nSebagai bahan pertimbangan, bersama email ini telah saya lampirkan CV dan dokumen pendukung lainnya dalam format PDF.\n\nBesar harapan saya untuk dapat diberikan kesempatan wawancara. Atas perhatian dan waktu Bapak/Ibu, saya ucapkan terima kasih.\n\nHormat saya,\n${savedNama}`;
 }
 
-// =========================================
-// HELPER CEKLIS HIJAU (DESKRIPSI, BENEFIT & KUALIFIKASI)
-// =========================================
 function normalisasiDaftarPoin(input) {
     if (!input) return [];
     if (Array.isArray(input)) {
@@ -242,9 +496,6 @@ function renderCeklisHijau(input, teksKosong = "Mengikuti ketentuan perusahaan."
     return `<div class="loker-check-list">${itemsHTML}</div>`;
 }
 
-// =========================================
-// STATISTIK BERANDA (TOTAL LOKER, AKTIF, PELAMAR)
-// =========================================
 function renderStatistikBeranda() {
     const container = document.getElementById("homeStatsContainer");
     if (!container) return;
@@ -269,9 +520,6 @@ function renderStatistikBeranda() {
     `;
 }
 
-// =========================================
-// MESIN POPUP KUSTOM UNIVERSAL
-// =========================================
 function bukaCustomPopup({ judul, tipe = "normal", isiHTML = "", tombolBatal = "Batal", tombolOk = "Oke", kelasTombolOk = "btn-popup-confirm", onConfirm = null }) {
     let overlay = document.getElementById("customUniversalPopup");
     if (!overlay) {
@@ -325,9 +573,6 @@ function pilihChipAlasanLapor(el, teks) {
     if (textarea) textarea.value = teks;
 }
 
-// =========================================
-// MANAJEMEN GRUP WHATSAPP DINAMIS (KHUSUS ADMIN)
-// =========================================
 function renderDaftarGrupWA() {
     const container = document.getElementById("drawerWaGroupsContainer");
     const adminControl = document.getElementById("drawerAdminWaControl");
@@ -388,10 +633,8 @@ function bukaPopupTambahGrupWA() {
             }
 
             try {
-                await addDoc(collection(db, "waGroups"), {
-                    nama: nama,
-                    link: link
-                });
+                const activeDb = pastikanDbSiap();
+                await addDoc(collection(activeDb, "waGroups"), { nama, link });
                 tampilkanNotifToast(`"${nama}" berhasil ditambahkan!`);
                 return true;
             } catch (err) {
@@ -417,7 +660,8 @@ async function hapusGrupWADinamis(id) {
         kelasTombolOk: "btn-popup-danger",
         onConfirm: async () => {
             if (target && target.id) {
-                await deleteDoc(doc(db, "waGroups", String(target.id)));
+                const activeDb = pastikanDbSiap();
+                await deleteDoc(doc(activeDb, "waGroups", String(target.id)));
                 tampilkanNotifToast("Grup WhatsApp berhasil dihapus.");
                 return true;
             }
@@ -454,27 +698,27 @@ function gantiTabNavigasi(tab) {
     updateBottomNavActive(tab);
 
     if (tab === 'home') {
-        document.getElementById("pageHome").classList.remove("hidden");
+        document.getElementById("pageHome")?.classList.remove("hidden");
         renderStatistikBeranda();
         jalankanFilter();
     } else if (tab === 'saved') {
-        document.getElementById("pageSaved").classList.remove("hidden");
+        document.getElementById("pageSaved")?.classList.remove("hidden");
         renderSavedJobs();
     } else if (tab === 'profil') {
-        document.getElementById("pageProfil").classList.remove("hidden");
+        document.getElementById("pageProfil")?.classList.remove("hidden");
         muatDataProfilKeForm();
         renderRiwayatLamaran();
     } else if (tab === 'profilPt') {
-        document.getElementById("pageProfilPt").classList.remove("hidden");
+        document.getElementById("pageProfilPt")?.classList.remove("hidden");
         renderDirektoriPT();
     } else if (tab === 'admin') {
         if (window.isAdminLoggedIn) {
-            document.getElementById("pageAdmin").classList.remove("hidden");
+            document.getElementById("pageAdmin")?.classList.remove("hidden");
             if (typeof window.muatDropdownPtAdmin === 'function') window.muatDropdownPtAdmin();
             if (typeof window.renderAdminDaftarLoker === 'function') window.renderAdminDaftarLoker();
             if (typeof window.renderAdminDaftarPT === 'function') window.renderAdminDaftarPT();
         } else {
-            document.getElementById("pageHome").classList.remove("hidden");
+            document.getElementById("pageHome")?.classList.remove("hidden");
             updateBottomNavActive('home');
             if (typeof window.bukaLoginAdmin === 'function') {
                 window.bukaLoginAdmin();
@@ -537,7 +781,7 @@ function resetSemuaFilter() {
     selectedLokasi = "Semua";
     selectedPendidikan = "Semua";
     keywordPencarian = "";
-    
+
     const input = document.getElementById("searchInput");
     if (input) input.value = "";
 
@@ -567,22 +811,11 @@ function updateLabelFilterStatus() {
     if (statusText) statusText.innerText = aktifCount > 0 ? `Filter (${aktifCount})` : "Semua Filter";
 }
 
-function cekApakahClosed(loker) {
-    if (loker.buka === false) return true;
-    if (!loker.deadline) return false;
-    const today = new Date().toISOString().split('T')[0];
-    return today > loker.deadline;
-}
-
-// =========================================
-// STATISTIK KLIK LAMAR (FIRESTORE INCREMENT)
-// =========================================
 async function catatStatistikKlikLamar(id, jenis) {
     const activeDb = pastikanDbSiap();
     if (!id || !activeDb) return false;
 
     const strId = String(id);
-
     const targetItem = window.dataLoker.find(item => String(item.id) === strId);
     if (targetItem) {
         targetItem.totalKlikLamar = (Number(targetItem.totalKlikLamar) || 0) + 1;
@@ -597,9 +830,7 @@ async function catatStatistikKlikLamar(id, jenis) {
     }
 
     try {
-        const updatePayload = {
-            totalKlikLamar: increment(1)
-        };
+        const updatePayload = { totalKlikLamar: increment(1) };
         if (jenis === 'wa') updatePayload.klikWa = increment(1);
         else if (jenis === 'email') updatePayload.klikEmail = increment(1);
         else if (jenis === 'web') updatePayload.klikWeb = increment(1);
@@ -620,7 +851,7 @@ async function catatRiwayatLamaran(id, jenis = 'wa') {
     const strId = String(id);
     if (!riwayatLamaran.includes(strId)) {
         riwayatLamaran.unshift(strId);
-        localStorage.setItem('loker_riwayat', JSON.stringify(riwayatLamaran));
+        tulisStorageAman('loker_riwayat', JSON.stringify(riwayatLamaran));
     }
     return await catatStatistikKlikLamar(strId, jenis);
 }
@@ -662,16 +893,17 @@ function renderRiwayatLamaran() {
         const logoContent = profil.logoImg ? `<img src="${profil.logoImg}" alt="Logo">` : profil.logo;
         const isClosed = cekApakahClosed(item);
         const statusBadge = isClosed ? '<span class="badge-closed">Ditutup</span>' : '<span class="badge-applied">Terkirim</span>';
+        const deadlineBadge = renderBadgeDeadlineHTML(item);
 
         const card = document.createElement("div");
         card.className = `loker-card ${isClosed ? 'closed' : ''}`;
         card.onclick = () => bukaDetail(item.id);
-        
+
         card.innerHTML = `
             <div class="card-top-row">
                 <div class="card-main-info">
                     <div class="card-top-info">
-                        <span>${statusBadge} <span class="job-type-tag">${item.jenisKerja}</span></span>
+                        <span>${statusBadge} ${deadlineBadge} <span class="job-type-tag">${item.jenisKerja}</span></span>
                         <span>${item.waktu}</span>
                     </div>
                     <h2 class="loker-title">${item.posisi}</h2>
@@ -700,9 +932,9 @@ function toggleBookmark(id) {
         savedJobs.push(strId);
         tampilkanNotifToast("Lowongan disimpan ke Favorit!");
     }
-    localStorage.setItem('loker_saved', JSON.stringify(savedJobs));
+    tulisStorageAman('loker_saved', JSON.stringify(savedJobs));
     updateBookmarkButtonUI(strId);
-    if (!document.getElementById("pageSaved").classList.contains("hidden")) renderSavedJobs();
+    if (!document.getElementById("pageSaved")?.classList.contains("hidden")) renderSavedJobs();
 }
 
 function updateBookmarkButtonUI(id) {
@@ -737,22 +969,24 @@ function renderSavedJobs() {
         const verifiedIcon = (item.verified || profil.verified) ? `<span class="verified-badge">✔</span>` : '';
         const isClosed = cekApakahClosed(item);
         const jumlahPelamar = Number(item.totalKlikLamar) || 0;
-        
+
         let badgeHTML = '';
         if (isClosed) badgeHTML = '<span class="badge-closed">Ditutup</span>';
         else if (riwayatLamaran.includes(String(item.id))) badgeHTML = '<span class="badge-applied">Terkirim</span>';
         else if (item.isPin) badgeHTML = '<span class="badge-new" style="background:#f59e0b;">Pin</span>';
         else if (item.isNew) badgeHTML = '<span class="badge-new">Baru</span>';
 
+        const deadlineBadge = renderBadgeDeadlineHTML(item);
+
         const card = document.createElement("div");
         card.className = `loker-card ${isClosed ? 'closed' : ''}`;
         card.onclick = () => bukaDetail(item.id);
-        
+
         card.innerHTML = `
             <div class="card-top-row">
                 <div class="card-main-info">
                     <div class="card-top-info">
-                        <span>${badgeHTML} <span class="job-type-tag">${item.jenisKerja}</span></span>
+                        <span>${badgeHTML} ${deadlineBadge} <span class="job-type-tag">${item.jenisKerja}</span></span>
                         <span>${item.waktu}</span>
                     </div>
                     <h2 class="loker-title">${item.posisi}</h2>
@@ -775,11 +1009,11 @@ function renderSavedJobs() {
 }
 
 function simpanProfilPelamar() {
-    const nama = document.getElementById("profilNama").value.trim();
-    const wa = document.getElementById("profilWa").value.trim();
-    const pendidikan = document.getElementById("profilPendidikan").value.trim();
-    const domisili = document.getElementById("profilDomisili").value.trim();
-    const keahlian = document.getElementById("profilKeahlian").value.trim();
+    const nama = document.getElementById("profilNama")?.value.trim() || "";
+    const wa = document.getElementById("profilWa")?.value.trim() || "";
+    const pendidikan = document.getElementById("profilPendidikan")?.value.trim() || "";
+    const domisili = document.getElementById("profilDomisili")?.value.trim() || "";
+    const keahlian = document.getElementById("profilKeahlian")?.value.trim() || "";
 
     if (keahlian.toLowerCase() === "admin123" || keahlian.toLowerCase() === "adminbaraya") {
         if (window.isAdminLoggedIn) {
@@ -792,11 +1026,11 @@ function simpanProfilPelamar() {
         return;
     }
 
-    localStorage.setItem("loker_nama", nama);
-    localStorage.setItem("loker_wa", wa);
-    localStorage.setItem("loker_pendidikan", pendidikan);
-    localStorage.setItem("loker_domisili", domisili);
-    localStorage.setItem("loker_keahlian", keahlian);
+    tulisStorageAman("loker_nama", nama);
+    tulisStorageAman("loker_wa", wa);
+    tulisStorageAman("loker_pendidikan", pendidikan);
+    tulisStorageAman("loker_domisili", domisili);
+    tulisStorageAman("loker_keahlian", keahlian);
 
     const notif = document.getElementById("profilNotif");
     if (notif) {
@@ -807,16 +1041,16 @@ function simpanProfilPelamar() {
 
 function muatDataProfilKeForm() {
     if (document.getElementById("profilNama")) {
-        document.getElementById("profilNama").value = localStorage.getItem("loker_nama") || "";
-        document.getElementById("profilWa").value = localStorage.getItem("loker_wa") || "";
-        document.getElementById("profilPendidikan").value = localStorage.getItem("loker_pendidikan") || "";
-        document.getElementById("profilDomisili").value = localStorage.getItem("loker_domisili") || "";
-        document.getElementById("profilKeahlian").value = localStorage.getItem("loker_keahlian") || "";
+        document.getElementById("profilNama").value = bacaStorageAman("loker_nama") || "";
+        document.getElementById("profilWa").value = bacaStorageAman("loker_wa") || "";
+        document.getElementById("profilPendidikan").value = bacaStorageAman("loker_pendidikan") || "";
+        document.getElementById("profilDomisili").value = bacaStorageAman("loker_domisili") || "";
+        document.getElementById("profilKeahlian").value = bacaStorageAman("loker_keahlian") || "";
     }
 }
 
 function inisialisasiTemaOtomatis() {
-    const savedTheme = localStorage.getItem("loker_baraya_theme");
+    const savedTheme = bacaStorageAman("loker_baraya_theme");
     const jamSekarang = new Date().getHours();
     const icon = document.getElementById("darkModeIcon");
     if (savedTheme === "dark" || (!savedTheme && (jamSekarang >= 18 || jamSekarang < 6))) {
@@ -831,17 +1065,17 @@ function inisialisasiTemaOtomatis() {
 function toggleDarkMode() {
     document.body.classList.toggle("dark-mode");
     const isDark = document.body.classList.contains("dark-mode");
-    localStorage.setItem("loker_baraya_theme", isDark ? "dark" : "light");
+    tulisStorageAman("loker_baraya_theme", isDark ? "dark" : "light");
     const icon = document.getElementById("darkModeIcon");
     if (icon) icon.innerHTML = isDark ? svgSun : svgMoon;
 }
 
 function ambilProfilPT(namaPerusahaan) {
-    const pt = window.dataProfilPT.find(p => p.nama.toLowerCase() === namaPerusahaan.toLowerCase());
+    const pt = window.dataProfilPT.find(p => (p.nama || "").toLowerCase() === String(namaPerusahaan || "").toLowerCase());
     if (pt) return pt;
     return {
         nama: namaPerusahaan,
-        logo: namaPerusahaan.substring(0, 2).toUpperCase(),
+        logo: String(namaPerusahaan || "PT").substring(0, 2).toUpperCase(),
         logoImg: "",
         industri: "Umum",
         jumlahPegawai: "10 - 50 pegawai",
@@ -868,12 +1102,15 @@ function tampilkanRekomendasi() {
 
     container.innerHTML = dataRekomendasi.map(item => `
         <div class="rekomendasi-card brutal-card" onclick="bukaDetail('${item.id}')">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 8px; flex-wrap: wrap;">
                 <span style="font-size: 10px; background: ${item.isPin ? '#f59e0b' : 'var(--color-primary)'}; color: white; padding: 2px 7px; border-radius: 6px; font-weight: 800;">${item.isPin ? 'Unggulan' : 'Terbaru'}</span>
-                <span style="font-size: 10px; color: var(--text-muted);">${Number(item.totalKlikLamar) || 0} Pelamar</span>
+                ${renderBadgeDeadlineHTML(item)}
             </div>
             <h4 style="font-size: 14px; font-weight: 800; color: var(--text-main); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.posisi}</h4>
-            <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.perusahaan}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span style="font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.perusahaan}</span>
+                <span style="font-size: 10px; color: var(--text-muted); flex-shrink: 0;">${Number(item.totalKlikLamar) || 0} Pelamar</span>
+            </div>
         </div>
     `).join('');
 }
@@ -897,7 +1134,7 @@ function tampilkanLoker(arrayData) {
     const totalHalaman = Math.ceil(sorted.length / itemPerHalaman);
     if (halamanAktif > totalHalaman) halamanAktif = totalHalaman;
     if (halamanAktif < 1) halamanAktif = 1;
-    
+
     const startIndex = (halamanAktif - 1) * itemPerHalaman;
     const dataHalamanIni = sorted.slice(startIndex, startIndex + itemPerHalaman);
 
@@ -907,22 +1144,24 @@ function tampilkanLoker(arrayData) {
         const verifiedIcon = (item.verified || profil.verified) ? `<span class="verified-badge">✔</span>` : '';
         const isClosed = cekApakahClosed(item);
         const jumlahPelamar = Number(item.totalKlikLamar) || 0;
-        
+
         let badgeHTML = '';
         if (isClosed) badgeHTML = '<span class="badge-closed">Ditutup</span>';
         else if (riwayatLamaran.includes(String(item.id))) badgeHTML = '<span class="badge-applied">Terkirim</span>';
         else if (item.isPin) badgeHTML = '<span class="badge-new" style="background:#f59e0b;">Pin</span>';
         else if (item.isNew) badgeHTML = '<span class="badge-new">Baru</span>';
 
+        const deadlineBadge = renderBadgeDeadlineHTML(item);
+
         const card = document.createElement("div");
         card.className = `loker-card ${isClosed ? 'closed' : ''}`;
         card.onclick = () => bukaDetail(item.id);
-        
+
         card.innerHTML = `
             <div class="card-top-row">
                 <div class="card-main-info">
                     <div class="card-top-info">
-                        <span>${badgeHTML} <span class="job-type-tag">${item.jenisKerja}</span> &bull; <span style="color:var(--color-primary); font-weight:700;">${item.pref || 'WFO'}</span></span>
+                        <span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">${badgeHTML} ${deadlineBadge} <span class="job-type-tag">${item.jenisKerja}</span> &bull; <span style="color:var(--color-primary); font-weight:700;">${item.pref || 'WFO'}</span></span>
                         <span>${item.waktu}</span>
                     </div>
                     <h2 class="loker-title">${item.posisi}</h2>
@@ -930,7 +1169,7 @@ function tampilkanLoker(arrayData) {
                 <div class="company-logo-box">${logoContent}</div>
             </div>
             <div class="card-company-row">
-                <span class="company-name" onclick="event.stopPropagation(); bukaDetailPT('${item.perusahaan.replace(/'/g, "\\'")}');">
+                <span class="company-name" onclick="event.stopPropagation(); bukaDetailPT('${String(item.perusahaan || '').replace(/'/g, "\\'")}');">
                     ${item.perusahaan} ${verifiedIcon}
                 </span>
                 <span style="font-size: 11px; font-weight: 800; color: #6d28d9; background: rgba(124, 58, 237, 0.1); padding: 2px 8px; border-radius: 6px; flex-shrink: 0;">
@@ -975,16 +1214,19 @@ function bukaDetail(id) {
 
     const linkPostingan = dapatkanUrlPostingan(item.id);
     if (window.history && window.history.replaceState) {
-        window.history.replaceState({ lokerId: item.id }, "", linkPostingan);
+        try {
+            window.history.replaceState({ lokerId: item.id }, "", linkPostingan);
+        } catch (_) {}
     }
 
     const profil = ambilProfilPT(item.perusahaan);
     const logoContent = profil.logoImg ? `<img src="${profil.logoImg}" alt="Logo">` : profil.logo;
     const verifiedIcon = (item.verified || profil.verified) ? `<span class="verified-badge">✔</span>` : '';
-    const isClosed = cekApakahClosed(item);
+    const metaDeadline = ambilMetaDeadline(item);
+    const isClosed = metaDeadline.isClosed;
     const isAlreadyApplied = riwayatLamaran.includes(String(item.id));
     const jumlahPelamar = Number(item.totalKlikLamar) || 0;
-    const savedNama = localStorage.getItem("loker_nama") || "Pelamar";
+    const savedNama = bacaStorageAman("loker_nama") || "Pelamar";
 
     let modal = document.getElementById("detailModal");
     if (!modal) {
@@ -997,8 +1239,8 @@ function bukaDetail(id) {
     const benefitHTML = renderCeklisHijau(item.benefit, "Sesuai ketentuan perusahaan.");
     const syaratHTML = renderCeklisHijau(item.syarat, "Mengikuti ketentuan perusahaan.");
     const linkMaps = item.maps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.perusahaan + " " + item.wilayah)}`;
-    
-    const teksShareTemplate = `Informasi Lowongan Kerja 💼✨\n\n🏢 Perusahaan : ${item.perusahaan}\n👷‍♂️ Posisi : ${item.posisi}\n🎓 Pendidikan : ${item.pendidikan}\n\n💥 Kesempatan kerja untuk kamu yang ingin langsung kerja tanpa ribet!\n\n👉 Daftar sekarang sebelum kuota penuh\n${linkPostingan}`;
+
+    const teksShareTemplate = `Informasi Lowongan Kerja 💼✨\n\n🏢 Perusahaan : ${item.perusahaan}\n👷‍♂️ Posisi : ${item.posisi}\n🎓 Pendidikan : ${item.pendidikan}\n⏳ Batas Lamaran : ${metaDeadline.detailText}\n\n💥 Kesempatan kerja untuk kamu yang ingin langsung kerja tanpa ribet!\n\n👉 Daftar sekarang sebelum kuota penuh\n${linkPostingan}`;
     const linkShareWA = `https://api.whatsapp.com/send?text=${encodeURIComponent(teksShareTemplate)}`;
 
     const targetEmail = item.email || "";
@@ -1061,10 +1303,11 @@ function bukaDetail(id) {
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="detail-header">
                 <div>
-                    <div class="detail-company" onclick="tutupDetail(); bukaDetailPT('${item.perusahaan.replace(/'/g, "\\'")}');">
+                    <div class="detail-company" onclick="tutupDetail(); bukaDetailPT('${String(item.perusahaan || '').replace(/'/g, "\\'")}');">
                         ${item.perusahaan} ${verifiedIcon}
                     </div>
                     <div class="detail-job-title">${item.posisi} ${isClosed ? '<span class="badge-closed">Ditutup</span>' : (isAlreadyApplied ? '<span class="badge-applied">Sudah Dilamar</span>' : '')}</div>
+                    <div style="margin-top:6px;">${renderBadgeDeadlineHTML(item)}</div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div class="detail-logo-box">${logoContent}</div>
@@ -1082,7 +1325,7 @@ function bukaDetail(id) {
                 <div class="summary-row"><div class="summary-label">Tipe & Sistem</div><div class="summary-value">: ${item.jenisKerja} (${item.pref || 'WFO'})</div></div>
                 <div class="summary-row"><div class="summary-label">Pendidikan</div><div class="summary-value">: ${item.pendidikan}</div></div>
                 <div class="summary-row"><div class="summary-label">Lokasi</div><div class="summary-value">: ${item.wilayah}</div></div>
-                <div class="summary-row"><div class="summary-label">Batas Lamaran</div><div class="summary-value" style="color: ${isClosed ? '#ef4444' : 'inherit'};">: ${item.deadline || '-'} ${isClosed ? '(Berakhir)' : ''}</div></div>
+                <div class="summary-row"><div class="summary-label">Batas Lamaran</div><div class="summary-value" style="color: ${metaDeadline.color}; font-weight: 800;">: ${metaDeadline.detailText}</div></div>
                 <div class="summary-row"><div class="summary-label">Total Pelamar</div><div class="summary-value" style="color: #6d28d9; font-weight: 800;">: ${jumlahPelamar} Orang telah melamar</div></div>
             </div>
 
@@ -1111,7 +1354,7 @@ function bukaDetail(id) {
                 ${primaryApplyHTML}
 
                 <div class="secondary-tools-grid">
-                    <button type="button" onclick="bukaGeneratorPesanHRD('${item.posisi.replace(/'/g, "\\'")}', '${item.perusahaan.replace(/'/g, "\\'")}')" class="btn-tool-outline">
+                    <button type="button" onclick="bukaGeneratorPesanHRD('${String(item.posisi || '').replace(/'/g, "\\'")}', '${String(item.perusahaan || '').replace(/'/g, "\\'")}')" class="btn-tool-outline">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                         <span>Templat Chat</span>
                     </button>
@@ -1129,7 +1372,7 @@ function bukaDetail(id) {
                     </button>
                 </div>
 
-                <button type="button" onclick="laporLowonganPalsu('${item.perusahaan.replace(/'/g, "\\'")}', '${item.posisi.replace(/'/g, "\\'")}')" class="btn-report-subtle">
+                <button type="button" onclick="laporLowonganPalsu('${String(item.perusahaan || '').replace(/'/g, "\\'")}', '${String(item.posisi || '').replace(/'/g, "\\'")}')" class="btn-report-subtle">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                     Laporkan Lowongan Bermasalah
                 </button>
@@ -1164,7 +1407,6 @@ function salinTautanLowongan(url) {
 
 function bukaGeneratorPesanHRD(posisi, perusahaan) {
     const templatePesan = buatTemplateLamaranResmi(perusahaan, posisi);
-
     if (navigator.clipboard) {
         navigator.clipboard.writeText(templatePesan).then(() => {
             tampilkanNotifToast("Templat surat lamaran HRD berhasil disalin!");
@@ -1236,7 +1478,9 @@ function tutupDetail() {
     if (cleanUrl.searchParams.has('id')) {
         cleanUrl.searchParams.delete('id');
         if (window.history && window.history.replaceState) {
-            window.history.replaceState({}, "", cleanUrl.toString());
+            try {
+                window.history.replaceState({}, "", cleanUrl.toString());
+            } catch (_) {}
         }
     }
 }
@@ -1254,9 +1498,6 @@ function tampilkanNotifToast(pesan) {
     setTimeout(() => { toast.style.opacity = "0"; }, 2200);
 }
 
-// =========================================
-// DIREKTORI PERUSAHAAN + PENCARIAN
-// =========================================
 function resetPencarianPT() {
     const input = document.getElementById("searchPtInput");
     if (input) input.value = "";
@@ -1281,10 +1522,10 @@ function renderDirektoriPT() {
     }
 
     container.innerHTML = listFiltered.map(pt => {
-        const logoContent = pt.logoImg ? `<img src="${pt.logoImg}" alt="Logo">` : (pt.logo || pt.nama.substring(0, 2).toUpperCase());
+        const logoContent = pt.logoImg ? `<img src="${pt.logoImg}" alt="Logo">` : (pt.logo || String(pt.nama || "PT").substring(0, 2).toUpperCase());
         const verifiedIcon = pt.verified ? `<span class="verified-badge">✔</span>` : '';
         return `
-            <div onclick="bukaDetailPT('${pt.nama.replace(/'/g, "\\'")}')" style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow-brutal); cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
+            <div onclick="bukaDetailPT('${String(pt.nama || '').replace(/'/g, "\\'")}')" style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow-brutal); cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
                 <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
                     <div class="company-logo-box" style="width: 40px; height: 40px; font-size: 13px; flex-shrink: 0;">${logoContent}</div>
                     <div style="min-width: 0;">
@@ -1301,18 +1542,18 @@ function renderDirektoriPT() {
 }
 
 function bukaDetailPT(namaPerusahaan) {
-    const pt = window.dataProfilPT.find(p => p.nama.toLowerCase() === namaPerusahaan.toLowerCase());
+    const pt = window.dataProfilPT.find(p => (p.nama || "").toLowerCase() === String(namaPerusahaan || "").toLowerCase());
     if (!pt) return;
 
     const logoContent = pt.logoImg ? `<img src="${pt.logoImg}" alt="Logo">` : pt.logo;
     const verifiedIcon = pt.verified ? `<span class="verified-badge">✔</span>` : '';
-    const lokerPtList = window.dataLoker.filter(l => l.perusahaan.toLowerCase() === pt.nama.toLowerCase());
+    const lokerPtList = window.dataLoker.filter(l => (l.perusahaan || "").toLowerCase() === String(pt.nama || "").toLowerCase());
 
     let daftarLokerHTML = lokerPtList.length > 0 ? lokerPtList.map(loker => `
         <div onclick="tutupDetail(); bukaDetail('${loker.id}')" style="background: var(--summary-bg); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: 10px; margin-top: 8px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
             <div>
                 <div style="font-size: 13px; font-weight: 800; color: var(--text-main);">${loker.posisi}</div>
-                <div style="font-size: 11px; color: var(--color-primary); font-weight: 600; margin-top: 2px;">${loker.wilayah}</div>
+                <div style="font-size: 11px; color: var(--color-primary); font-weight: 600; margin-top: 2px;">${loker.wilayah} &bull; ${ambilMetaDeadline(loker).badgeText}</div>
             </div>
             <span style="font-size: 11px; color: var(--color-primary); font-weight: 800;">Lamar &rarr;</span>
         </div>
@@ -1336,23 +1577,27 @@ function bukaDetailPT(namaPerusahaan) {
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div class="detail-logo-box">${logoContent}</div>
                     <div>
-                        <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 4px;">
+                        <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 5px;">
                             ${pt.nama} ${verifiedIcon}
                         </h3>
-                        <p style="font-size: 11px; color: var(--text-muted); font-weight: 600;">${pt.industri} &bull; ${pt.jumlahPegawai}</p>
+                        <span style="font-size: 11px; color: var(--color-primary); font-weight: 700;">${pt.industri || 'Umum'} &bull; ${pt.jumlahPegawai || '10 - 50 pegawai'}</span>
                     </div>
                 </div>
                 <button type="button" onclick="tutupDetail()" class="modal-close-btn">&times;</button>
             </div>
 
             <div class="section-box-title" style="margin-top: 0;">Tentang Perusahaan</div>
-            <div class="summary-table">
-                <div class="summary-row"><div class="summary-label">Profil</div><div class="summary-value" style="font-weight: normal; font-size: 12px;">: ${pt.profilPt}</div></div>
-                <div class="summary-row"><div class="summary-label">Alamat</div><div class="summary-value" style="font-weight: normal; font-size: 12px;">: ${pt.alamat}</div></div>
-                <div class="summary-row"><div class="summary-label">Website</div><div class="summary-value" style="font-size: 12px;">${webPtHTML}</div></div>
+            <div class="detail-info-card">${pt.profilPt || 'Perusahaan mitra terpercaya.'}</div>
+
+            <div class="section-box-title">Informasi Kontak & Lokasi</div>
+            <div class="apply-box">
+                <div class="apply-row"><div class="apply-label">Alamat</div><div class="apply-val">: ${pt.alamat || '-'}</div></div>
+                <div class="apply-row"><div class="apply-label">Email</div><div class="apply-val">: ${pt.email || '-'}</div></div>
+                <div class="apply-row"><div class="apply-label">Website</div><div class="apply-val">${webPtHTML}</div></div>
+                <div class="apply-row"><div class="apply-label">WhatsApp</div><div class="apply-val">: ${pt.wa || '-'}</div></div>
             </div>
 
-            <div class="section-box-title">Lowongan Tersedia (${lokerPtList.length})</div>
+            <div class="section-box-title">Lowongan Terbuka (${lokerPtList.length})</div>
             ${daftarLokerHTML}
         </div>
     `;
@@ -1361,103 +1606,64 @@ function bukaDetailPT(namaPerusahaan) {
 }
 
 function jalankanFilter() {
-    let hasil = window.dataLoker.filter(item => {
-        let isClosed = cekApakahClosed(item);
-        let cocokStatus = (selectedStatus === "Semua" || (selectedStatus === "Aktif" && !isClosed));
-        let cocokPref = (selectedPref === "Semua" || (item.pref && item.pref.toLowerCase() === selectedPref.toLowerCase()));
-        let cocokJenis = (selectedJenisKerja === "Semua" || (item.jenisKerja && item.jenisKerja.toLowerCase() === selectedJenisKerja.toLowerCase()));
-        let cocokLokasi = (selectedLokasi === "Semua" || (item.wilayah && item.wilayah.toLowerCase() === selectedLokasi.toLowerCase()));
-        let cocokPendidikan = (selectedPendidikan === "Semua" || (item.pendidikan && item.pendidikan.toLowerCase().includes(selectedPendidikan.toLowerCase())));
-        let cocokKeyword = (item.posisi || "").toLowerCase().includes(keywordPencarian) || 
-                           (item.perusahaan || "").toLowerCase().includes(keywordPencarian) || 
-                           (item.wilayah || "").toLowerCase().includes(keywordPencarian);
-        return cocokStatus && cocokPref && cocokJenis && cocokLokasi && cocokPendidikan && cocokKeyword;
+    const hasil = window.dataLoker.filter(item => {
+        const isClosed = cekApakahClosed(item);
+        const isApplied = riwayatLamaran.includes(String(item.id));
+
+        let statusMatch = true;
+        if (selectedStatus === "Buka" || selectedStatus === "Aktif") statusMatch = !isClosed;
+        else if (selectedStatus === "Tutup") statusMatch = isClosed;
+        else if (selectedStatus === "Sudah Dilamar") statusMatch = isApplied;
+        else if (selectedStatus === "Belum Dilamar") statusMatch = !isApplied && !isClosed;
+
+        const prefMatch = selectedPref === "Semua" || (item.pref && item.pref.toLowerCase() === selectedPref.toLowerCase());
+        const jenisMatch = selectedJenisKerja === "Semua" || (item.jenisKerja && item.jenisKerja.toLowerCase() === selectedJenisKerja.toLowerCase());
+        const lokasiMatch = selectedLokasi === "Semua" || (item.wilayah && item.wilayah.toLowerCase().includes(selectedLokasi.toLowerCase()));
+        const pendidikanMatch = selectedPendidikan === "Semua" || (item.pendidikan && item.pendidikan.toLowerCase().includes(selectedPendidikan.toLowerCase()));
+
+        const searchMatch = !keywordPencarian ||
+            (item.posisi && item.posisi.toLowerCase().includes(keywordPencarian)) ||
+            (item.perusahaan && item.perusahaan.toLowerCase().includes(keywordPencarian)) ||
+            (item.wilayah && item.wilayah.toLowerCase().includes(keywordPencarian)) ||
+            (item.kategori && item.kategori.toLowerCase().includes(keywordPencarian)) ||
+            (item.pendidikan && item.pendidikan.toLowerCase().includes(keywordPencarian));
+
+        return statusMatch && prefMatch && jenisMatch && lokasiMatch && pendidikanMatch && searchMatch;
     });
+
     tampilkanLoker(hasil);
 }
 
-function bukaInfoModal(jenis) {
-    let modalOverlay = document.getElementById("infoModalOverlay");
-    if (!modalOverlay) {
-        modalOverlay = document.createElement("div");
-        modalOverlay.id = "infoModalOverlay";
-        document.body.appendChild(modalOverlay);
-    }
-
-    let judul = "";
-    let kontenHTML = "";
-
-    if (jenis === 'tentang') {
-        judul = "Tentang LokerBaraya";
-        kontenHTML = `LokerBaraya adalah portal informasi lowongan kerja independen yang berfokus membantu para pencari kerja di wilayah Bandung Raya, Cimahi, dan KBB untuk mendapatkan informasi lowongan pekerjaan yang akurat, cepat, dan terpercaya.`;
-    } else if (jenis === 'privasi') {
-        judul = "Kebijakan Privasi";
-        kontenHTML = `Kami menghargai privasi Anda. Data profil serta riwayat lamaran yang Anda masukkan ke dalam aplikasi disimpan secara aman di memori lokal perangkat Anda.`;
-    } else if (jenis === 'bantuan') {
-        judul = "Pusat Bantuan";
-        kontenHTML = `
-            <div style="margin-bottom: 8px; font-weight: 800; color: var(--text-main);">Pertanyaan Umum (FAQ):</div>
-            <div style="margin-bottom: 6px;">&bull; <i>Bagaimana cara melamar kerja?</i><br>Klik salah satu lowongan, lalu tekan tombol Lamar via WhatsApp, Lamar via Email, Lamar via Website Resmi, atau Lamar via Form Loker untuk melamar langsung ke HRD.</div>
-            <div style="margin-top: 10px;">Butuh bantuan lebih lanjut? Bergabunglah ke grup WhatsApp komunitas Loker Baraya.</div>
-        `;
-    }
-
-    modalOverlay.innerHTML = `
-        <div class="info-modal-card" onclick="event.stopPropagation()">
-            <div class="info-modal-header">
-                <div class="info-modal-title">${judul}</div>
-                <button type="button" class="info-modal-close" onclick="tutupInfoModal()">&times;</button>
-            </div>
-            <div class="info-modal-body">${kontenHTML}</div>
-        </div>
-    `;
-    modalOverlay.onclick = () => tutupInfoModal();
-    modalOverlay.style.display = "flex";
-}
-
-function tutupInfoModal() {
-    const modalOverlay = document.getElementById("infoModalOverlay");
-    if (modalOverlay) modalOverlay.style.display = "none";
-}
-
-// EXPOSE KE GLOBAL WINDOW
-window.renderStatistikBeranda = renderStatistikBeranda;
-window.bukaCustomPopup = bukaCustomPopup;
-window.tutupCustomPopup = tutupCustomPopup;
-window.pilihChipAlasanLapor = pilihChipAlasanLapor;
-window.bukaPopupTambahGrupWA = bukaPopupTambahGrupWA;
-window.hapusGrupWADinamis = hapusGrupWADinamis;
-window.renderSavedJobs = renderSavedJobs;
-window.renderRiwayatLamaran = renderRiwayatLamaran;
-window.catatRiwayatLamaran = catatRiwayatLamaran;
-window.prosesLamarWhatsApp = prosesLamarWhatsApp;
-window.prosesLamarWebsite = prosesLamarWebsite;
-window.prosesLamarForm = prosesLamarForm;
 window.gantiTabNavigasi = gantiTabNavigasi;
-window.toggleDarkMode = toggleDarkMode;
 window.toggleHamburgerMenu = toggleHamburgerMenu;
 window.tutupHamburgerMenu = tutupHamburgerMenu;
 window.bukaFilterModal = bukaFilterModal;
 window.tutupFilterModal = tutupFilterModal;
 window.pilihFilterChip = pilihFilterChip;
 window.terapkanFilterModal = terapkanFilterModal;
-window.resetSemuaFilter = resetSemuaFilter;
 window.jalankanPencarianUtama = jalankanPencarianUtama;
+window.resetSemuaFilter = resetSemuaFilter;
 window.bukaDetail = bukaDetail;
 window.tutupDetail = tutupDetail;
-window.bukaDetailPT = bukaDetailPT;
+window.kirimWA = kirimWA;
 window.toggleBookmark = toggleBookmark;
 window.simpanProfilPelamar = simpanProfilPelamar;
-window.bukaInfoModal = bukaInfoModal;
-window.tutupInfoModal = tutupInfoModal;
-window.ambilProfilPT = ambilProfilPT;
-window.tampilkanNotifToast = tampilkanNotifToast;
-window.renderDaftarGrupWA = renderDaftarGrupWA;
+window.toggleDarkMode = toggleDarkMode;
+window.bukaDetailPT = bukaDetailPT;
 window.renderDirektoriPT = renderDirektoriPT;
 window.resetPencarianPT = resetPencarianPT;
-window.tampilkanRekomendasi = tampilkanRekomendasi;
-window.jalankanFilter = jalankanFilter;
-window.salinTautanLowongan = salinTautanLowongan;
 window.bukaGeneratorPesanHRD = bukaGeneratorPesanHRD;
 window.laporLowonganPalsu = laporLowonganPalsu;
-window.kirimWA = kirimWA;
+window.bukaPopupTambahGrupWA = bukaPopupTambahGrupWA;
+window.hapusGrupWADinamis = hapusGrupWADinamis;
+window.pilihChipAlasanLapor = pilihChipAlasanLapor;
+window.tutupCustomPopup = tutupCustomPopup;
+window.salinTautanLowongan = salinTautanLowongan;
+window.prosesLamarWhatsApp = prosesLamarWhatsApp;
+window.prosesLamarWebsite = prosesLamarWebsite;
+window.prosesLamarForm = prosesLamarForm;
+window.ambilProfilPT = ambilProfilPT;
+window.tampilkanNotifToast = tampilkanNotifToast;
+window.bukaCustomPopup = bukaCustomPopup;
+window.ambilMetaDeadline = ambilMetaDeadline;
+window.tampilkanWelcomePopupOtomatis = tampilkanWelcomePopupOtomatis;
