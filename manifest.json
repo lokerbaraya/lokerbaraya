@@ -10,9 +10,9 @@
   "theme_color": "#0000b3",
   "icons": [
     {
-      "src": "/icon-lb.jpg",
+      "src": "/icon-lb.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
