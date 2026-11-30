@@ -1,4 +1,4 @@
-// admin.js (Versi Aman Anti-Blank + Diagnostik Error + Helper Ceklis Hijau + Template Khusus Deskripsi + Link Form Loker)
+// admin.js (Versi Aman Anti-Blank + Diagnostik Error + Helper Ceklis Hijau + Template Khusus Deskripsi + Link Form Loker + Badge Deadline Otomatis)
 import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -299,11 +299,131 @@ function hitungTanggalTambahHari(jumlahHari) {
     return tgl.toISOString().split('T')[0];
 }
 
+// =========================================
+// LOGIKA & BADGE DEADLINE OTOMATIS
+// =========================================
+function normalisasiTanggalDeadline(rawDeadline) {
+    const str = String(rawDeadline || "").trim();
+    if (!str) return "";
+    const lower = str.toLowerCase();
+    if (["secepatnya", "tanpa deadline", "tidak ada deadline", "unlimited", "s/d kuota penuh", "-"].includes(lower)) {
+        return "";
+    }
+    const matchIso = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (matchIso) return matchIso[1];
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toISOString().split("T")[0];
+    }
+    return str;
+}
+
+function hitungSelisihHariDeadline(deadlineStr) {
+    const iso = normalisasiTanggalDeadline(deadlineStr);
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+
+    const todayIso = new Date().toISOString().split("T")[0];
+    const [y1, m1, d1] = todayIso.split("-").map(Number);
+    const [y2, m2, d2] = iso.split("-").map(Number);
+
+    const utcToday = Date.UTC(y1, m1 - 1, d1);
+    const utcTarget = Date.UTC(y2, m2 - 1, d2);
+    return Math.round((utcTarget - utcToday) / 86400000);
+}
+
 function cekStatusKedaluwarsaAdmin(item) {
     if (!item || item.buka === false) return true;
-    if (!item.deadline) return false;
-    const today = new Date().toISOString().split('T')[0];
-    return today > item.deadline;
+    const sisaHari = hitungSelisihHariDeadline(item.deadline);
+    if (sisaHari === null) return false; // tidak ada deadline atau teks bebas -> tidak kedaluwarsa otomatis
+    return sisaHari < 0;
+}
+
+function getInfoDeadlineBadge(item) {
+    const isClosedManual = item?.buka === false;
+    const sisaHari = hitungSelisihHariDeadline(item?.deadline);
+    const iso = normalisasiTanggalDeadline(item?.deadline);
+
+    if (isClosedManual) {
+        return {
+            isClosed: true,
+            hasDeadline: Boolean(iso),
+            label: "Tutup",
+            teksExp: iso ? `Exp: ${iso}` : "Tanpa Deadline",
+            bg: "#fee2e2",
+            color: "#b91c1c",
+            border: "#fecaca"
+        };
+    }
+
+    if (!iso || sisaHari === null) {
+        return {
+            isClosed: false,
+            hasDeadline: false,
+            label: "Tanpa Deadline",
+            teksExp: "Tanpa Deadline",
+            bg: "#f0fdf4",
+            color: "#15803d",
+            border: "#bbf7d0"
+        };
+    }
+
+    if (sisaHari < 0) {
+        return {
+            isClosed: true,
+            hasDeadline: true,
+            label: "Kedaluwarsa",
+            teksExp: `Exp: ${iso}`,
+            bg: "#fee2e2",
+            color: "#b91c1c",
+            border: "#fecaca"
+        };
+    }
+
+    if (sisaHari === 0) {
+        return {
+            isClosed: false,
+            hasDeadline: true,
+            label: "Deadline Hari Ini",
+            teksExp: `Exp: ${iso} (Hari ini)`,
+            bg: "#ffedd5",
+            color: "#c2410c",
+            border: "#fed7aa"
+        };
+    }
+
+    if (sisaHari <= 3) {
+        return {
+            isClosed: false,
+            hasDeadline: true,
+            label: `H-${sisaHari} Deadline`,
+            teksExp: `Exp: ${iso} (H-${sisaHari})`,
+            bg: "#fef3c7",
+            color: "#b45309",
+            border: "#fde68a"
+        };
+    }
+
+    return {
+        isClosed: false,
+        hasDeadline: true,
+        label: `Batas ${iso}`,
+        teksExp: `Exp: ${iso} (${sisaHari} hr lagi)`,
+        bg: "#eff6ff",
+        color: "#1d4ed8",
+        border: "#bfdbfe"
+    };
+}
+
+function setDeadlineCepatForm(targetInputId, jumlahHari) {
+    const el = document.getElementById(targetInputId);
+    if (!el) return;
+    if (!jumlahHari) {
+        el.value = "";
+    } else {
+        el.value = hitungTanggalTambahHari(jumlahHari);
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    jadwalkanAutosaveDraft();
 }
 
 // =========================================
@@ -556,8 +676,28 @@ function bersihkanPencarianPtTambah() {
 }
 
 // =========================================
-// TAMPILAN FORM TAMBAH POSTINGAN RAPI DI HP
+// TAMPILAN FORM TAMBAH POSTINGAN RAPI DI HP + PRESET DEADLINE
 // =========================================
+function pasangShortcutDeadlineForm(inputId, containerId) {
+    const inputEl = document.getElementById(inputId);
+    if (!inputEl || !inputEl.parentNode) return;
+
+    let bar = document.getElementById(containerId);
+    if (!bar) {
+        bar = document.createElement("div");
+        bar.id = containerId;
+        inputEl.insertAdjacentElement("afterend", bar);
+    }
+
+    bar.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;";
+    bar.innerHTML = `
+        <button type="button" onclick="setDeadlineCepatForm('${inputId}', 0)" class="btn-mini-admin admin-btn-compact" style="background:#16a34a;padding:3px 7px;font-size:10px;">Tanpa Deadline</button>
+        <button type="button" onclick="setDeadlineCepatForm('${inputId}', 3)" class="btn-mini-admin admin-btn-compact" style="background:#d97706;padding:3px 7px;font-size:10px;">+3 Hari</button>
+        <button type="button" onclick="setDeadlineCepatForm('${inputId}', 7)" class="btn-mini-admin admin-btn-compact" style="background:#2563eb;padding:3px 7px;font-size:10px;">+7 Hari</button>
+        <button type="button" onclick="setDeadlineCepatForm('${inputId}', 14)" class="btn-mini-admin admin-btn-compact" style="background:#4f46e5;padding:3px 7px;font-size:10px;">+14 Hari</button>
+    `;
+}
+
 function selaraskanTampilanFormTambahSepertiEdit(formContainer) {
     if (!formContainer) return;
 
@@ -639,6 +779,8 @@ function selaraskanTampilanFormTambahSepertiEdit(formContainer) {
     presetBar.style.cssText = "margin-bottom:12px;padding-bottom:8px;border-bottom:1px dashed var(--border-color);display:flex;flex-wrap:wrap;align-items:center;gap:6px;";
     renderBarTemplateDeskripsi();
 
+    pasangShortcutDeadlineForm("adminDeadline", "adminDeadlineShortcutBar");
+
     const fieldIdsPenuh = [
         "adminPilihanPt",
         "adminPerusahaan",
@@ -702,10 +844,11 @@ function renderStatistikAdminHTML() {
     const daftar = Array.isArray(window.dataLoker) ? window.dataLoker : [];
     const totalLoker = daftar.length;
     const totalAktif = daftar.filter(l => !cekStatusKedaluwarsaAdmin(l)).length;
+    const totalTanpaDeadline = daftar.filter(l => !cekStatusKedaluwarsaAdmin(l) && !getInfoDeadlineBadge(l).hasDeadline).length;
     const totalSemuaKlik = daftar.reduce((acc, l) => acc + (Number(l.totalKlikLamar) || 0), 0);
 
     return `
-        <div class="admin-stats-strip" style="margin-top:8px;margin-bottom:0;">
+        <div class="admin-stats-strip" style="margin-top:8px;margin-bottom:0;grid-template-columns:repeat(4,1fr);">
             <div class="brutal-card admin-stat-pill">
                 <div class="admin-stat-val" style="color:var(--color-primary);">${totalLoker}</div>
                 <div class="admin-stat-lbl">Total</div>
@@ -713,6 +856,10 @@ function renderStatistikAdminHTML() {
             <div class="brutal-card admin-stat-pill">
                 <div class="admin-stat-val" style="color:#16a34a;">${totalAktif}</div>
                 <div class="admin-stat-lbl">Buka</div>
+            </div>
+            <div class="brutal-card admin-stat-pill">
+                <div class="admin-stat-val" style="color:#0284c7;">${totalTanpaDeadline}</div>
+                <div class="admin-stat-lbl">Tanpa DL</div>
             </div>
             <div class="brutal-card admin-stat-pill">
                 <div class="admin-stat-val" style="color:#7c3aed;">${totalSemuaKlik}</div>
@@ -1094,7 +1241,8 @@ async function simpanLowonganAdmin() {
     const maps = document.getElementById("adminMaps")?.value.trim() || "";
     const jenisKerja = document.getElementById("adminJenisKerja")?.value || "Full Time";
     const pref = document.getElementById("adminPrefKerja")?.value || "WFO";
-    const deadline = document.getElementById("adminDeadline")?.value || "";
+    const deadlineRaw = document.getElementById("adminDeadline")?.value || "";
+    const deadlineBersih = normalisasiTanggalDeadline(deadlineRaw);
 
     let pendidikan = document.getElementById("adminPendidikanSelect")?.value || "SMA/SMK Sederajat";
     if (pendidikan === "Lainnya") pendidikan = document.getElementById("adminPendidikanManual")?.value.trim() || "Lainnya";
@@ -1173,7 +1321,7 @@ async function simpanLowonganAdmin() {
             isPin,
             verified,
             buka,
-            deadline: deadline || "2026-12-31",
+            deadline: deadlineBersih,
             syarat: syaratArray,
             deskripsi,
             benefit,
@@ -1268,7 +1416,7 @@ function isiFormDariItem(item, isDuplikat = false) {
     if (document.getElementById("adminMaps")) document.getElementById("adminMaps").value = item.maps || "";
     document.getElementById("adminJenisKerja").value = item.jenisKerja || "Full Time";
     if (document.getElementById("adminPrefKerja")) document.getElementById("adminPrefKerja").value = item.pref || "WFO";
-    document.getElementById("adminDeadline").value = item.deadline || "";
+    document.getElementById("adminDeadline").value = normalisasiTanggalDeadline(item.deadline);
 
     const selectPend = document.getElementById("adminPendidikanSelect");
     if (selectPend) {
@@ -1346,7 +1494,8 @@ function ambilPayloadEditorLokerInline() {
     const wilayah = document.getElementById("editLokerWilayah")?.value.trim() || base.wilayah || "Bandung Raya";
     const jenisKerja = document.getElementById("editLokerJenisKerja")?.value || base.jenisKerja || "Full Time";
     const pref = document.getElementById("editLokerPref")?.value || base.pref || "WFO";
-    const deadline = document.getElementById("editLokerDeadline")?.value || base.deadline || "Secepatnya";
+    const deadlineInput = document.getElementById("editLokerDeadline")?.value ?? (base.deadline || "");
+    const deadline = normalisasiTanggalDeadline(deadlineInput);
     const pendidikan = document.getElementById("editLokerPendidikan")?.value.trim() || base.pendidikan || "SMA/SMK Sederajat";
     const kategori = document.getElementById("editLokerKategori")?.value.trim() || base.kategori || "Umum";
     const syaratRaw = document.getElementById("editLokerSyarat")?.value.trim() || "";
@@ -1415,6 +1564,7 @@ function renderEditorLokerInline(container) {
     const syaratText = Array.isArray(item.syarat) ? item.syarat.join('\n') : (item.syarat || "");
     const jenisKerjaVal = item.jenisKerja || "Full Time";
     const prefVal = item.pref || "WFO";
+    const dlIso = normalisasiTanggalDeadline(item.deadline);
 
     editorEl.classList.remove("hidden");
     editorEl.innerHTML = `
@@ -1456,8 +1606,14 @@ function renderEditorLokerInline(container) {
                 </div>
             </div>
             <div>
-                <label style="font-size:10px;font-weight:800;display:block;margin-bottom:3px;">Batas (Exp)</label>
-                <input type="date" id="editLokerDeadline" class="search-input admin-compact-search" style="padding-left:8px;" value="${escapeHTML(item.deadline || '')}">
+                <label style="font-size:10px;font-weight:800;display:block;margin-bottom:3px;">Batas Lamaran (Kosongkan jika Tanpa Deadline)</label>
+                <input type="date" id="editLokerDeadline" class="search-input admin-compact-search" style="padding-left:8px;" value="${escapeHTML(dlIso)}">
+                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;">
+                    <button type="button" onclick="setDeadlineCepatForm('editLokerDeadline', 0)" class="btn-mini-admin admin-btn-compact" style="background:#16a34a;padding:3px 7px;font-size:10px;">Tanpa Deadline</button>
+                    <button type="button" onclick="setDeadlineCepatForm('editLokerDeadline', 3)" class="btn-mini-admin admin-btn-compact" style="background:#d97706;padding:3px 7px;font-size:10px;">+3 Hari</button>
+                    <button type="button" onclick="setDeadlineCepatForm('editLokerDeadline', 7)" class="btn-mini-admin admin-btn-compact" style="background:#2563eb;padding:3px 7px;font-size:10px;">+7 Hari</button>
+                    <button type="button" onclick="setDeadlineCepatForm('editLokerDeadline', 14)" class="btn-mini-admin admin-btn-compact" style="background:#4f46e5;padding:3px 7px;font-size:10px;">+14 Hari</button>
+                </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                 <div>
@@ -1574,13 +1730,16 @@ async function simpanEditLokerInline() {
     const deskripsiBaru = document.getElementById("editLokerDeskripsi")?.value.trim() || "";
     simpanDeskripsiKeTemplateOtomatis(deskripsiBaru, posisi);
 
+    const deadlineInput = document.getElementById("editLokerDeadline")?.value ?? "";
+    const deadlineBersih = normalisasiTanggalDeadline(deadlineInput);
+
     const updatedData = {
         posisi,
         perusahaan,
         wilayah,
         jenisKerja: document.getElementById("editLokerJenisKerja")?.value || "Full Time",
         pref: document.getElementById("editLokerPref")?.value || "WFO",
-        deadline: document.getElementById("editLokerDeadline")?.value || item.deadline || "2026-12-31",
+        deadline: deadlineBersih,
         pendidikan: document.getElementById("editLokerPendidikan")?.value.trim() || "SMA/SMK Sederajat",
         kategori: document.getElementById("editLokerKategori")?.value.trim() || "Umum",
         syarat: syaratArray,
@@ -1638,21 +1797,25 @@ async function toggleStatusBukaLowongan(id) {
     if (!item || !item.id) return;
 
     const sedangTutup = cekStatusKedaluwarsaAdmin(item);
-    const today = new Date().toISOString().split('T')[0];
+    const sisaHari = hitungSelisihHariDeadline(item.deadline);
 
     try {
         if (sedangTutup) {
-            const deadlineBaru = (!item.deadline || item.deadline <= today)
-                ? hitungTanggalTambahHari(7)
-                : item.deadline;
-
-            await updateDoc(doc(db, "loker", String(item.id)), {
+            const payloadBuka = {
                 buka: true,
-                deadline: deadlineBaru,
                 waktu: "Diperbarui hari ini",
                 isNew: true
-            });
-            notifAman(`Loker dibuka kembali! Deadline diperpanjang s/d ${deadlineBaru}.`);
+            };
+            if (sisaHari !== null && sisaHari < 0) {
+                payloadBuka.deadline = hitungTanggalTambahHari(7);
+            }
+
+            await updateDoc(doc(db, "loker", String(item.id)), payloadBuka);
+            notifAman(
+                payloadBuka.deadline
+                    ? `Loker dibuka kembali! Deadline diperbarui s/d ${payloadBuka.deadline}.`
+                    : "Loker dibuka kembali!"
+            );
         } else {
             await updateDoc(doc(db, "loker", String(item.id)), { buka: false });
             notifAman("Lowongan ditandai Ditutup.");
@@ -1675,22 +1838,25 @@ function konfirmasiBersihkanLokerKedaluwarsa() {
         return;
     }
 
-    const previewHTML = daftarKedaluwarsa.map(item => `
-        <div class="expired-preview-item">
-            <div style="min-width:0;flex:1;">
-                <div class="expired-preview-title">${escapeHTML(item.posisi || "")}</div>
-                <div class="expired-preview-sub">${escapeHTML(item.perusahaan || "")} &bull; Batas: ${escapeHTML(item.deadline || 'Ditutup manual')}</div>
+    const previewHTML = daftarKedaluwarsa.map(item => {
+        const infoDl = getInfoDeadlineBadge(item);
+        return `
+            <div class="expired-preview-item">
+                <div style="min-width:0;flex:1;">
+                    <div class="expired-preview-title">${escapeHTML(item.posisi || "")}</div>
+                    <div class="expired-preview-sub">${escapeHTML(item.perusahaan || "")} &bull; ${escapeHTML(infoDl.teksExp)}</div>
+                </div>
+                <span class="badge-closed" style="flex-shrink:0;">${escapeHTML(infoDl.label)}</span>
             </div>
-            <span class="badge-closed" style="flex-shrink:0;">Kedaluwarsa</span>
-        </div>
-    `).join('');
+        `;
+    }).join('');
 
     popupAman({
         judul: "Konfirmasi Hapus Massal",
         tipe: "danger",
         isiHTML: `
             <div class="confirm-delete-box">
-                <div class="confirm-delete-count">${daftarKedaluwarsa.length} Lowongan Kedaluwarsa</div>
+                <div class="confirm-delete-count">${daftarKedaluwarsa.length} Lowongan Kedaluwarsa / Tutup</div>
                 <div class="confirm-delete-desc">
                     Tindakan ini akan menghapus seluruh lowongan yang sudah lewat batas lamaran atau ditutup secara permanen dari database.
                 </div>
@@ -2047,7 +2213,8 @@ function salinFormatShareAdmin(platform, itemObj = null, dariPublikasi = false) 
         const posisi = document.getElementById("adminPosisi")?.value.trim() || "Posisi Terbuka";
         const wilayah = document.getElementById("adminWilayah")?.value.trim() || "Bandung Raya";
         const jenisKerja = document.getElementById("adminJenisKerja")?.value || "Full Time";
-        const deadline = document.getElementById("adminDeadline")?.value || "Secepatnya";
+        const deadlineRaw = document.getElementById("adminDeadline")?.value || "";
+        const deadline = normalisasiTanggalDeadline(deadlineRaw) || "Tanpa Deadline";
         let pendidikan = document.getElementById("adminPendidikanSelect")?.value || "SMA/SMK Sederajat";
         if (pendidikan === "Lainnya") pendidikan = document.getElementById("adminPendidikanManual")?.value.trim() || "Semua Jurusan";
         const syaratRaw = document.getElementById("adminSyarat")?.value.trim() || "";
@@ -2060,6 +2227,7 @@ function salinFormatShareAdmin(platform, itemObj = null, dariPublikasi = false) 
         data = { id: editId || "", perusahaan, posisi, wilayah, jenisKerja, pendidikan, deadline, syarat: syaratList, email, wa, website, formLoker };
     }
 
+    const deadlineTeks = normalisasiTanggalDeadline(data.deadline) || "Tanpa Deadline";
     const urlObj = new URL(window.location.href);
     urlObj.hash = '';
     if (data.id) urlObj.searchParams.set('id', String(data.id));
@@ -2073,9 +2241,9 @@ function salinFormatShareAdmin(platform, itemObj = null, dariPublikasi = false) 
 
     let teksFinal = "";
     if (platform === 'wa') {
-        teksFinal = `Informasi Lowongan Kerja 💼✨\n\n🏢 Perusahaan : ${data.perusahaan}\n👷‍♂️ Posisi : ${data.posisi}\n🎓 Pendidikan : ${data.pendidikan}\n\nKualifikasi:\n${poinCeklis}\n\n👉 Daftar sekarang sebelum kuota penuh\n${linkPortal}`;
+        teksFinal = `Informasi Lowongan Kerja 💼✨\n\n🏢 Perusahaan : ${data.perusahaan}\n👷‍♂️ Posisi : ${data.posisi}\n🎓 Pendidikan : ${data.pendidikan}\n⏳ Batas Lamaran : ${deadlineTeks}\n\nKualifikasi:\n${poinCeklis}\n\n👉 Daftar sekarang sebelum kuota penuh\n${linkPortal}`;
     } else {
-        teksFinal = `INFO LOKER TERUPDATE BANDUNG RAYA & CIMAHI!\n\n${data.perusahaan} lagi buka lowongan posisi ${data.posisi} (${data.pendidikan}) penempatan ${data.wilayah}.\n\nCek syarat lengkap & langsung kirim lamaran 1-klik lewat link di bio @loker.baraya!\n\n#lokerbandung #lokercimahi #lokerkbb #lokerbandungraya #lokerbaraya #infoloker #lokerpabrik #lokersma #lokersmk`;
+        teksFinal = `INFO LOKER TERUPDATE BANDUNG RAYA & CIMAHI!\n\n${data.perusahaan} lagi buka lowongan posisi ${data.posisi} (${data.pendidikan}) penempatan ${data.wilayah} (${deadlineTeks}).\n\nCek syarat lengkap & langsung kirim lamaran 1-klik lewat link di bio @loker.baraya!\n\n#lokerbandung #lokercimahi #lokerkbb #lokerbandungraya #lokerbaraya #infoloker #lokerpabrik #lokersma #lokersmk`;
     }
 
     const judulPopup = dariPublikasi
@@ -2189,7 +2357,7 @@ function importDatabaseJSON(event) {
 }
 
 // =========================================
-// DAFTAR LOKER ADMIN
+// DAFTAR LOKER ADMIN + BADGE DEADLINE OTOMATIS
 // =========================================
 function setFilterStatusLokerAdmin(statusBaru) {
     adminLokerStatusFilter = statusBaru || "all";
@@ -2197,9 +2365,11 @@ function setFilterStatusLokerAdmin(statusBaru) {
 }
 
 function cocokFilterStatusLokerAdmin(item) {
-    const isClosed = cekStatusKedaluwarsaAdmin(item);
-    if (adminLokerStatusFilter === "open") return !isClosed;
-    if (adminLokerStatusFilter === "closed") return isClosed;
+    const infoDl = getInfoDeadlineBadge(item);
+    if (adminLokerStatusFilter === "open") return !infoDl.isClosed;
+    if (adminLokerStatusFilter === "closed") return infoDl.isClosed;
+    if (adminLokerStatusFilter === "no_deadline") return !infoDl.isClosed && !infoDl.hasDeadline;
+    if (adminLokerStatusFilter === "has_deadline") return !infoDl.isClosed && infoDl.hasDeadline;
     if (adminLokerStatusFilter === "pinned") return Boolean(item.isPin);
     return true;
 }
@@ -2220,13 +2390,17 @@ function renderAdminDaftarLoker() {
 
     const daftarSemua = Array.isArray(window.dataLoker) ? window.dataLoker : [];
     const countAll = daftarSemua.length;
-    const countOpen = daftarSemua.filter(l => !cekStatusKedaluwarsaAdmin(l)).length;
-    const countClosed = daftarSemua.filter(l => cekStatusKedaluwarsaAdmin(l)).length;
+    const countOpen = daftarSemua.filter(l => !getInfoDeadlineBadge(l).isClosed).length;
+    const countClosed = daftarSemua.filter(l => getInfoDeadlineBadge(l).isClosed).length;
+    const countNoDl = daftarSemua.filter(l => !getInfoDeadlineBadge(l).isClosed && !getInfoDeadlineBadge(l).hasDeadline).length;
+    const countHasDl = daftarSemua.filter(l => !getInfoDeadlineBadge(l).isClosed && getInfoDeadlineBadge(l).hasDeadline).length;
     const countPinned = daftarSemua.filter(l => Boolean(l.isPin)).length;
 
     const chips = [
         { key: "all", label: `Semua (${countAll})` },
         { key: "open", label: `Buka (${countOpen})` },
+        { key: "no_deadline", label: `Tanpa DL (${countNoDl})` },
+        { key: "has_deadline", label: `Ada DL (${countHasDl})` },
         { key: "closed", label: `Tutup (${countClosed})` },
         { key: "pinned", label: `Ter-pin (${countPinned})` }
     ];
@@ -2285,8 +2459,10 @@ function renderAdminDaftarLoker() {
     }
 
     filteredLoker.forEach(item => {
-        const isClosed = cekStatusKedaluwarsaAdmin(item);
-        const statusLabel = isClosed ? `<span class="badge-closed">Tutup</span>` : `<span class="badge-applied">Buka</span>`;
+        const infoDl = getInfoDeadlineBadge(item);
+        const isClosed = infoDl.isClosed;
+        const statusLabel = isClosed ? `<span class="badge-closed">${escapeHTML(infoDl.label)}</span>` : `<span class="badge-applied">Buka</span>`;
+        const deadlineBadgeHTML = `<span style="font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:${infoDl.bg};color:${infoDl.color};border:1px solid ${infoDl.border};">${escapeHTML(infoDl.label)}</span>`;
         const pinTag = item.isPin ? `<span class="job-type-tag" style="background:#fef3c7;color:#b45309;border-color:#f59e0b;">PIN</span>` : '';
 
         const totalKlik = Number(item.totalKlikLamar) || 0;
@@ -2301,7 +2477,6 @@ function renderAdminDaftarLoker() {
         const wilayahAman = escapeHTML(item.wilayah || "");
         const jenisKerjaAman = escapeHTML(item.jenisKerja || "Full Time");
         const prefAman = escapeHTML(item.pref || "WFO");
-        const deadlineAman = escapeHTML(item.deadline || "-");
 
         const card = document.createElement("div");
         card.className = `loker-card admin-loker-card ${isClosed ? 'closed' : ''}`;
@@ -2310,6 +2485,7 @@ function renderAdminDaftarLoker() {
                 <div class="admin-loker-main">
                     <div class="admin-loker-tags">
                         ${statusLabel}
+                        ${deadlineBadgeHTML}
                         ${pinTag}
                         <span class="job-type-tag">${jenisKerjaAman}</span>
                         <span class="admin-loker-pref">${prefAman}</span>
@@ -2326,7 +2502,7 @@ function renderAdminDaftarLoker() {
 
             <div class="admin-loker-subrow">
                 <span class="company-name admin-loker-pt">${perusahaanAman}</span>
-                <span class="admin-loker-exp">Exp: ${deadlineAman}</span>
+                <span class="admin-loker-exp">${escapeHTML(infoDl.teksExp)}</span>
             </div>
 
             <div class="admin-loker-stats">
@@ -2362,6 +2538,7 @@ function unduhPosterById(id, rasio = "1:1") {
     const pt = typeof window.ambilProfilPT === "function" ? window.ambilProfilPT(item.perusahaan) : {};
     const payload = {
         ...item,
+        deadline: normalisasiTanggalDeadline(item.deadline) || "Tanpa Deadline",
         logoText: pt.logo || item.perusahaan.substring(0, 2).toUpperCase(),
         logoImg: pt.logoImg || ""
     };
@@ -2378,7 +2555,8 @@ function unduhPosterDariAdmin(rasio = "1:1") {
     const wilayah = document.getElementById("adminWilayah")?.value.trim() || "Bandung Raya";
     const jenisKerja = document.getElementById("adminJenisKerja")?.value || "Full Time";
     const pref = document.getElementById("adminPrefKerja")?.value || "WFO";
-    const deadline = document.getElementById("adminDeadline")?.value || "Secepatnya";
+    const deadlineRaw = document.getElementById("adminDeadline")?.value || "";
+    const deadline = normalisasiTanggalDeadline(deadlineRaw) || "Tanpa Deadline";
     const email = document.getElementById("adminEmail")?.value.trim() || "";
     const wa = document.getElementById("adminWa")?.value.trim() || "";
     const website = document.getElementById("adminWebsite")?.value.trim() || "";
@@ -2475,9 +2653,10 @@ function buatDanUnduhPoster9x16(item) {
         ctx.font = "900 27px sans-serif";
         const akhirYWilayah = wrapText(ctx, item.wilayah || "Bandung Raya", 104, infoY + 42, 540, 36);
 
-        ctx.fillStyle = "#dc2626";
+        const dlTeksPoster = normalisasiTanggalDeadline(item.deadline) || "Tanpa Deadline";
+        ctx.fillStyle = dlTeksPoster === "Tanpa Deadline" ? "#15803d" : "#dc2626";
         ctx.font = "900 27px sans-serif";
-        ctx.fillText(item.deadline || "Secepatnya", 675, infoY + 42);
+        ctx.fillText(dlTeksPoster, 675, infoY + 42);
 
         const boxY = Math.max(akhirYWilayah + 36, infoY + 82);
         const boxHeight = 1480 - boxY;
@@ -2634,9 +2813,10 @@ function buatDanUnduhPoster3x4(item) {
         ctx.font = "900 25px sans-serif";
         const akhirYWilayah = wrapText(ctx, item.wilayah || "Bandung Raya", 104, infoY + 38, 540, 34);
 
-        ctx.fillStyle = "#dc2626";
+        const dlTeksPoster = normalisasiTanggalDeadline(item.deadline) || "Tanpa Deadline";
+        ctx.fillStyle = dlTeksPoster === "Tanpa Deadline" ? "#15803d" : "#dc2626";
         ctx.font = "900 25px sans-serif";
-        ctx.fillText(item.deadline || "Secepatnya", 675, infoY + 38);
+        ctx.fillText(dlTeksPoster, 675, infoY + 38);
 
         const boxY = Math.max(akhirYWilayah + 28, infoY + 72);
         const boxHeight = 1126 - boxY;
@@ -2819,9 +2999,10 @@ function lanjutkanLayoutPosterProfesional(ctx, item) {
     ctx.font = "900 22px sans-serif";
     const akhirYWilayah = wrapText(ctx, item.wilayah || "Bandung Raya", 98, infoY + 28, 550, 28);
 
-    ctx.fillStyle = "#dc2626";
+    const dlTeksPoster = normalisasiTanggalDeadline(item.deadline) || "Tanpa Deadline";
+    ctx.fillStyle = dlTeksPoster === "Tanpa Deadline" ? "#15803d" : "#dc2626";
     ctx.font = "900 22px sans-serif";
-    ctx.fillText(item.deadline || "Secepatnya", 680, infoY + 28);
+    ctx.fillText(dlTeksPoster, 680, infoY + 28);
 
     const boxY = Math.max(akhirYWilayah + 20, infoY + 56);
     const boxHeight = 812 - boxY;
@@ -3009,3 +3190,5 @@ window.terapkanPresetLokerAdmin = terapkanPresetLokerAdmin;
 window.pilihPtDariPencarianInstan = pilihPtDariPencarianInstan;
 window.bersihkanPencarianPtTambah = bersihkanPencarianPtTambah;
 window.renderDaftarCeklisHijauHTML = renderDaftarCeklisHijauHTML;
+window.setDeadlineCepatForm = setDeadlineCepatForm;
+window.getInfoDeadlineBadge = getInfoDeadlineBadge;
