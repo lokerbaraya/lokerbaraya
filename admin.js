@@ -5,6 +5,11 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signI
 
 const MAKS_UKURAN_LOGO_BYTES = 400 * 1024; // Maksimal 400 KB agar Firestore tetap ringan
 
+// "tambah" = default form tambah loker | "loker" = daftar kelola loker | "pt" = daftar kelola PT
+let modeKelolaAdmin = "tambah";
+let ptSedangDiedit = null; // Menyimpan data PT yang sedang diedit inline (bukan popup)
+let lokerSedangDiedit = null; // Menyimpan data loker yang sedang diedit inline di tab Kelola Loker (bukan popup)
+
 function escapeHTML(str = "") {
     return String(str)
         .replace(/&/g, "&amp;")
@@ -60,6 +65,217 @@ function cekStatusKedaluwarsaAdmin(item) {
     return today > item.deadline;
 }
 
+// =========================================
+// HEADER PANEL ADMIN: KELOLA PT | KELOLA LOKER + STATISTIK TOTAL | BUKA | KLIK LAMAR
+// =========================================
+function cariKartuPanelAdmin() {
+    const subtitleEl = document.getElementById("adminPanelSubtitle");
+    if (subtitleEl) {
+        const card = subtitleEl.closest(".brutal-card, .sub-header-desc, .card, section, div");
+        if (card) return card;
+    }
+    const btnKeluar = document.querySelector("[onclick*='keluarAdmin']");
+    if (btnKeluar) {
+        const card = btnKeluar.closest(".brutal-card, .sub-header-desc, .card, section, div");
+        if (card) return card;
+    }
+    return null;
+}
+
+function aktifkanKlikJudulPanelAdmin(panelCard) {
+    if (!panelCard) return;
+    const headings = panelCard.querySelectorAll("h1, h2, h3, h4");
+    for (const h of headings) {
+        const txt = (h.textContent || "").trim().toLowerCase();
+        if (txt.includes("panel admin")) {
+            if (!h.dataset.boundTambahLoker) {
+                h.dataset.boundTambahLoker = "1";
+                h.style.cursor = "pointer";
+                h.title = "Klik untuk kembali ke form Tambah Postingan Loker";
+                h.addEventListener("click", () => {
+                    pilihModeKelolaAdmin("tambah");
+                });
+            }
+            break;
+        }
+    }
+}
+
+function renderStatistikAdminHTML() {
+    const totalLoker = Array.isArray(window.dataLoker) ? window.dataLoker.length : 0;
+    const totalAktif = Array.isArray(window.dataLoker)
+        ? window.dataLoker.filter(l => !cekStatusKedaluwarsaAdmin(l)).length
+        : 0;
+    const totalSemuaKlik = Array.isArray(window.dataLoker)
+        ? window.dataLoker.reduce((acc, l) => acc + (Number(l.totalKlikLamar) || 0), 0)
+        : 0;
+
+    return `
+        <div class="admin-stats-strip" style="margin-top: 8px; margin-bottom: 0;">
+            <div class="brutal-card admin-stat-pill">
+                <div class="admin-stat-val" style="color: var(--color-primary);">${totalLoker}</div>
+                <div class="admin-stat-lbl">Total</div>
+            </div>
+            <div class="brutal-card admin-stat-pill">
+                <div class="admin-stat-val" style="color: #16a34a;">${totalAktif}</div>
+                <div class="admin-stat-lbl">Buka</div>
+            </div>
+            <div class="brutal-card admin-stat-pill">
+                <div class="admin-stat-val" style="color: #7c3aed;">${totalSemuaKlik}</div>
+                <div class="admin-stat-lbl">Klik Lamar</div>
+            </div>
+        </div>
+    `;
+}
+
+function pastikanHeaderPanelAdmin() {
+    const panelCard = cariKartuPanelAdmin();
+    aktifkanKlikJudulPanelAdmin(panelCard);
+
+    const fallbackAnchor = document.getElementById("adminDaftarPtContainer") || document.getElementById("adminDaftarLokerContainer");
+    if (!panelCard && !fallbackAnchor) return null;
+
+    let headerBlock = document.getElementById("adminPanelSubNavBlock");
+    if (!headerBlock) {
+        headerBlock = document.createElement("div");
+        headerBlock.id = "adminPanelSubNavBlock";
+        headerBlock.style.cssText = "margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color);";
+
+        if (panelCard) {
+            panelCard.appendChild(headerBlock);
+        } else {
+            fallbackAnchor.parentNode.insertBefore(headerBlock, fallbackAnchor);
+        }
+    }
+
+    const isPt = modeKelolaAdmin === "pt";
+    const isLoker = modeKelolaAdmin === "loker";
+
+    headerBlock.innerHTML = `
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 340px;">
+            <button type="button" id="btnTabKelolaPt" onclick="pilihModeKelolaAdmin('pt')"
+                style="padding: 9px 10px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer; border: 1.5px solid ${isPt ? 'var(--color-primary)' : 'var(--border-color)'}; background: ${isPt ? 'var(--color-primary)' : 'var(--card-bg)'}; color: ${isPt ? '#ffffff' : 'var(--text-main)'};">
+                Kelola PT
+            </button>
+            <button type="button" id="btnTabKelolaLoker" onclick="pilihModeKelolaAdmin('loker')"
+                style="padding: 9px 10px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer; border: 1.5px solid ${isLoker ? 'var(--color-primary)' : 'var(--border-color)'}; background: ${isLoker ? 'var(--color-primary)' : 'var(--card-bg)'}; color: ${isLoker ? '#ffffff' : 'var(--text-main)'};">
+                Kelola Loker
+            </button>
+        </div>
+        ${renderStatistikAdminHTML()}
+    `;
+
+    return headerBlock;
+}
+
+function cariWadahFormTambahLoker(panelCard, daftarLokerEl, daftarPtEl) {
+    const inputPatokan = document.getElementById("adminPerusahaan") || document.getElementById("adminPosisi") || document.getElementById("adminPilihanPt");
+    if (!inputPatokan) return null;
+
+    let el = inputPatokan.parentElement;
+    while (el && el !== document.body) {
+        const parent = el.parentElement;
+        if (parent && parent === panelCard?.parentElement) {
+            if (el !== panelCard && el !== daftarLokerEl && el !== daftarPtEl && !el.contains(daftarLokerEl) && !el.contains(daftarPtEl)) {
+                return el;
+            }
+        }
+        el = parent;
+    }
+
+    const cardTerdekat = inputPatokan.closest("form, .brutal-card, .sub-header-desc, .card, section");
+    if (cardTerdekat && cardTerdekat !== panelCard && !cardTerdekat.contains(daftarPtEl) && !cardTerdekat.contains(daftarLokerEl)) {
+        return cardTerdekat;
+    }
+
+    return null;
+}
+
+function cariWadahHeaderKelolaPt(panelCard, ptContainer, ptToolbar, ptEditorBox) {
+    const candidates = document.querySelectorAll(".brutal-card, .sub-header-desc, .card, section, div");
+    for (const node of candidates) {
+        if (node === panelCard || node === ptContainer || node === ptToolbar || node === ptEditorBox) continue;
+        if (node.contains(panelCard) || node.contains(ptContainer) || node.contains(ptToolbar)) continue;
+        const txt = (node.textContent || "").trim().toLowerCase();
+        if (txt.includes("kelola profil perusahaan (pt)") || txt.includes("kelola profil pt")) {
+            return node;
+        }
+    }
+    return null;
+}
+
+function cariElemenBersihkanKedaluwarsa(containerLoker) {
+    const byId = document.getElementById("btnBersihkanKedaluwarsa") || document.getElementById("adminBtnBersihkanKedaluwarsa");
+    if (byId) return byId;
+
+    const candidates = document.querySelectorAll("button, a, div");
+    for (const node of candidates) {
+        if (node === containerLoker || node.contains(containerLoker)) continue;
+        const txt = (node.textContent || "").trim().toLowerCase();
+        if (txt.includes("bersihkan loker kedaluwarsa") || txt.includes("bersihkan kedaluwarsa")) {
+            return node.closest("button, a, .brutal-card, .card") || node;
+        }
+    }
+    return null;
+}
+
+function terapkanVisibilitasBagianAdmin() {
+    pastikanHeaderPanelAdmin();
+
+    const panelCard = cariKartuPanelAdmin();
+    const lokerContainer = document.getElementById("adminDaftarLokerContainer");
+    const lokerSearchBar = document.getElementById("adminLokerSearchWrap");
+    const lokerEditorBox = document.getElementById("adminLokerInlineEditor");
+    const ptContainer = document.getElementById("adminDaftarPtContainer");
+    const ptToolbar = document.getElementById("adminPtToolbar");
+    const ptEditorBox = document.getElementById("adminPtInlineEditor");
+    const ptHeaderCard = cariWadahHeaderKelolaPt(panelCard, ptContainer, ptToolbar, ptEditorBox);
+    const formTambahLoker = cariWadahFormTambahLoker(panelCard, lokerContainer, ptContainer);
+    const bersihkanEl = cariElemenBersihkanKedaluwarsa(lokerContainer);
+
+    if (formTambahLoker) formTambahLoker.classList.add("hidden");
+    if (lokerSearchBar) lokerSearchBar.classList.add("hidden");
+    if (lokerEditorBox) lokerEditorBox.classList.add("hidden");
+    if (lokerContainer) lokerContainer.classList.add("hidden");
+    if (bersihkanEl) bersihkanEl.classList.add("hidden");
+    if (ptHeaderCard) ptHeaderCard.classList.add("hidden");
+    if (ptToolbar) ptToolbar.classList.add("hidden");
+    if (ptEditorBox) ptEditorBox.classList.add("hidden");
+    if (ptContainer) ptContainer.classList.add("hidden");
+
+    if (modeKelolaAdmin === "pt") {
+        lokerSedangDiedit = null;
+        if (ptHeaderCard) ptHeaderCard.classList.remove("hidden");
+        if (ptToolbar) ptToolbar.classList.remove("hidden");
+        if (ptEditorBox && ptSedangDiedit) ptEditorBox.classList.remove("hidden");
+        if (ptContainer) ptContainer.classList.remove("hidden");
+    } else if (modeKelolaAdmin === "loker") {
+        ptSedangDiedit = null;
+        if (lokerSearchBar) lokerSearchBar.classList.remove("hidden");
+        if (lokerEditorBox && lokerSedangDiedit) lokerEditorBox.classList.remove("hidden");
+        if (lokerContainer) lokerContainer.classList.remove("hidden");
+        if (bersihkanEl) bersihkanEl.classList.remove("hidden");
+    } else {
+        ptSedangDiedit = null;
+        lokerSedangDiedit = null;
+        if (formTambahLoker) formTambahLoker.classList.remove("hidden");
+    }
+}
+
+function pilihModeKelolaAdmin(mode) {
+    if (mode === "pt") {
+        modeKelolaAdmin = "pt";
+        renderAdminDaftarPT();
+    } else if (mode === "loker") {
+        modeKelolaAdmin = "loker";
+        renderAdminDaftarLoker();
+    } else {
+        modeKelolaAdmin = "tambah";
+        resetFormAdmin();
+    }
+    terapkanVisibilitasBagianAdmin();
+}
+
 // LOGIN ADMIN MULTI-METODE (GOOGLE SIGN-IN & EMAIL/PASSWORD)
 function bukaLoginAdmin() {
     const { auth } = pastikanFirebaseSiap();
@@ -112,7 +328,7 @@ function bukaLoginAdmin() {
                 if (error.code === "auth/invalid-credential" || error.code === "auth/wrong-password" || error.code === "auth/user-not-found") {
                     pesanErr = "Email atau password admin salah.";
                 } else if (error.code === "auth/unauthorized-domain") {
-                    pesanErr = "Domain localhost belum diizinkan di Firebase Console > Authentication > Settings > Authorized domains.";
+                    pesanErr = "Domain belum diizinkan di Firebase Console > Authentication > Settings > Authorized domains.";
                 }
                 errBox.innerText = "Gagal login: " + pesanErr;
                 errBox.style.display = "block";
@@ -412,6 +628,9 @@ function resetFormAdmin() {
 }
 
 function isiFormDariItem(item, isDuplikat = false) {
+    modeKelolaAdmin = "tambah";
+    terapkanVisibilitasBagianAdmin();
+
     document.getElementById("adminEditId").value = isDuplikat ? "" : String(item.id);
     document.getElementById("adminPilihanPt").value = item.perusahaan;
     document.getElementById("adminPerusahaan").value = item.perusahaan || "";
@@ -481,9 +700,223 @@ function isiFormDariItem(item, isDuplikat = false) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+// =========================================
+// EDITOR POSTINGAN LOKER INLINE DI DALAM KELOLA LOKER (BUKAN POPUP)
+// =========================================
+function tutupEditorLokerInline() {
+    lokerSedangDiedit = null;
+    const editorEl = document.getElementById("adminLokerInlineEditor");
+    if (editorEl) editorEl.classList.add("hidden");
+}
+
+function renderEditorLokerInline(container) {
+    let editorEl = document.getElementById("adminLokerInlineEditor");
+    if (!lokerSedangDiedit) {
+        if (editorEl) editorEl.classList.add("hidden");
+        return;
+    }
+
+    if (!editorEl) {
+        editorEl = document.createElement("div");
+        editorEl.id = "adminLokerInlineEditor";
+        editorEl.className = "loker-card";
+        editorEl.style.marginBottom = "10px";
+        container.parentNode.insertBefore(editorEl, container);
+    }
+
+    const item = lokerSedangDiedit;
+    const syaratText = Array.isArray(item.syarat) ? item.syarat.join('\n') : (item.syarat || "");
+    const jenisKerjaVal = item.jenisKerja || "Full Time";
+    const prefVal = item.pref || "WFO";
+
+    editorEl.classList.remove("hidden");
+    editorEl.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color);">
+            <div style="font-size: 13px; font-weight: 800; color: var(--color-primary);">Edit Postingan: ${escapeHTML(item.posisi || "")}</div>
+            <button type="button" onclick="tutupEditorLokerInline()" class="btn-mini-admin admin-btn-compact" style="background: #64748b;">Tutup</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Posisi Pekerjaan</label>
+                <input type="text" id="editLokerPosisi" class="search-input admin-compact-search" value="${escapeHTML(item.posisi || '')}">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Nama Perusahaan</label>
+                    <input type="text" id="editLokerPerusahaan" class="search-input admin-compact-search" value="${escapeHTML(item.perusahaan || '')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Lokasi / Wilayah</label>
+                    <input type="text" id="editLokerWilayah" class="search-input admin-compact-search" value="${escapeHTML(item.wilayah || '')}">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Tipe Kerja</label>
+                    <select id="editLokerJenisKerja" class="search-input admin-compact-search" style="padding-left: 8px;">
+                        <option value="Full Time" ${jenisKerjaVal === 'Full Time' ? 'selected' : ''}>Full Time</option>
+                        <option value="Part Time" ${jenisKerjaVal === 'Part Time' ? 'selected' : ''}>Part Time</option>
+                        <option value="Kontrak" ${jenisKerjaVal === 'Kontrak' ? 'selected' : ''}>Kontrak</option>
+                        <option value="Magang" ${jenisKerjaVal === 'Magang' ? 'selected' : ''}>Magang</option>
+                        <option value="Freelance" ${jenisKerjaVal === 'Freelance' ? 'selected' : ''}>Freelance</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Sistem Kerja</label>
+                    <select id="editLokerPref" class="search-input admin-compact-search" style="padding-left: 8px;">
+                        <option value="WFO" ${prefVal === 'WFO' ? 'selected' : ''}>WFO</option>
+                        <option value="WFH" ${prefVal === 'WFH' ? 'selected' : ''}>WFH</option>
+                        <option value="Hybrid" ${prefVal === 'Hybrid' ? 'selected' : ''}>Hybrid</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Batas (Exp)</label>
+                    <input type="date" id="editLokerDeadline" class="search-input admin-compact-search" style="padding-left: 8px;" value="${escapeHTML(item.deadline || '')}">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Pendidikan</label>
+                    <input type="text" id="editLokerPendidikan" class="search-input admin-compact-search" value="${escapeHTML(item.pendidikan || 'SMA/SMK Sederajat')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Kategori</label>
+                    <input type="text" id="editLokerKategori" class="search-input admin-compact-search" value="${escapeHTML(item.kategori || 'Umum')}">
+                </div>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Kualifikasi / Syarat (1 baris = 1 poin)</label>
+                <textarea id="editLokerSyarat" class="search-input admin-compact-search" style="height: 68px; resize: vertical;">${escapeHTML(syaratText)}</textarea>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Deskripsi Pekerjaan</label>
+                <textarea id="editLokerDeskripsi" class="search-input admin-compact-search" style="height: 58px; resize: vertical;">${escapeHTML(item.deskripsi || '')}</textarea>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Benefit</label>
+                <input type="text" id="editLokerBenefit" class="search-input admin-compact-search" value="${escapeHTML(item.benefit || '')}">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Email HRD</label>
+                    <input type="email" id="editLokerEmail" class="search-input admin-compact-search" value="${escapeHTML(item.email || '')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">WhatsApp HRD</label>
+                    <input type="text" id="editLokerWa" class="search-input admin-compact-search" value="${escapeHTML(item.wa || '')}">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Subjek Email</label>
+                    <input type="text" id="editLokerSubjekEmail" class="search-input admin-compact-search" value="${escapeHTML(item.subjekEmail || '')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Link Website / Lamar</label>
+                    <input type="text" id="editLokerWebsite" class="search-input admin-compact-search" value="${escapeHTML(item.website || '')}">
+                </div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; padding-top: 2px;">
+                <label style="font-size: 11px; font-weight: 800; display: flex; align-items: center; gap: 5px; cursor: pointer;">
+                    <input type="checkbox" id="editLokerBuka" ${item.buka !== false ? 'checked' : ''} style="width: 14px; height: 14px;"> Lowongan Buka
+                </label>
+                <label style="font-size: 11px; font-weight: 800; display: flex; align-items: center; gap: 5px; cursor: pointer;">
+                    <input type="checkbox" id="editLokerPin" ${item.isPin ? 'checked' : ''} style="width: 14px; height: 14px;"> Pin Atas
+                </label>
+                <label style="font-size: 11px; font-weight: 800; display: flex; align-items: center; gap: 5px; cursor: pointer;">
+                    <input type="checkbox" id="editLokerVerified" ${item.verified ? 'checked' : ''} style="width: 14px; height: 14px;"> Verified
+                </label>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
+                <button type="button" onclick="tutupEditorLokerInline()" class="btn-reset-filter">Batal</button>
+                <button type="button" onclick="simpanEditLokerInline()" class="btn-apply-filter">Simpan Perubahan Loker</button>
+            </div>
+        </div>
+    `;
+}
+
 function editLowongan(id) {
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+
     const item = window.dataLoker.find(l => String(l.id) === String(id));
-    if (item) isiFormDariItem(item, false);
+    if (!item) return;
+
+    modeKelolaAdmin = "loker";
+    lokerSedangDiedit = { ...item };
+    renderAdminDaftarLoker();
+    terapkanVisibilitasBagianAdmin();
+
+    const editorEl = document.getElementById("adminLokerInlineEditor");
+    if (editorEl) {
+        editorEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+}
+
+async function simpanEditLokerInline() {
+    const sesi = cekSesiAdminAktif();
+    if (!sesi || !lokerSedangDiedit) return;
+    const { db } = sesi;
+    const item = lokerSedangDiedit;
+
+    const posisi = document.getElementById("editLokerPosisi")?.value.trim() || item.posisi;
+    const perusahaan = document.getElementById("editLokerPerusahaan")?.value.trim() || item.perusahaan;
+    const wilayah = document.getElementById("editLokerWilayah")?.value.trim() || item.wilayah;
+
+    if (!posisi || !perusahaan || !wilayah) {
+        tampilkanNotifToast("Posisi, Perusahaan, dan Wilayah tidak boleh kosong.");
+        return;
+    }
+
+    const syaratRaw = document.getElementById("editLokerSyarat")?.value.trim() || "";
+    const syaratArray = syaratRaw
+        ? syaratRaw.split('\n').map(s => s.trim()).filter(Boolean)
+        : (Array.isArray(item.syarat) && item.syarat.length > 0 ? item.syarat : ["Disiplin", "Bertanggung jawab"]);
+
+    const updatedData = {
+        posisi,
+        perusahaan,
+        wilayah,
+        jenisKerja: document.getElementById("editLokerJenisKerja")?.value || "Full Time",
+        pref: document.getElementById("editLokerPref")?.value || "WFO",
+        deadline: document.getElementById("editLokerDeadline")?.value || item.deadline || "2026-12-31",
+        pendidikan: document.getElementById("editLokerPendidikan")?.value.trim() || "SMA/SMK Sederajat",
+        kategori: document.getElementById("editLokerKategori")?.value.trim() || "Umum",
+        syarat: syaratArray,
+        deskripsi: document.getElementById("editLokerDeskripsi")?.value.trim() || "",
+        benefit: document.getElementById("editLokerBenefit")?.value.trim() || "",
+        email: document.getElementById("editLokerEmail")?.value.trim() || "",
+        wa: document.getElementById("editLokerWa")?.value.trim() || "",
+        subjekEmail: document.getElementById("editLokerSubjekEmail")?.value.trim() || "",
+        website: document.getElementById("editLokerWebsite")?.value.trim() || "",
+        buka: Boolean(document.getElementById("editLokerBuka")?.checked),
+        isPin: Boolean(document.getElementById("editLokerPin")?.checked),
+        verified: Boolean(document.getElementById("editLokerVerified")?.checked),
+        waktu: "Diperbarui hari ini"
+    };
+
+    try {
+        if (item.id) {
+            await updateDoc(doc(db, "loker", String(item.id)), updatedData);
+        } else {
+            await addDoc(collection(db, "loker"), {
+                ...updatedData,
+                pengalaman: item.pengalaman || "1 - 3 Tahun",
+                isNew: true,
+                totalKlikLamar: Number(item.totalKlikLamar) || 0,
+                klikWa: Number(item.klikWa) || 0,
+                klikEmail: Number(item.klikEmail) || 0,
+                klikWeb: Number(item.klikWeb) || 0,
+                createdAt: item.createdAt || Date.now()
+            });
+        }
+        lokerSedangDiedit = null;
+        tutupEditorLokerInline();
+        renderAdminDaftarLoker();
+        tampilkanNotifToast("Postingan lowongan berhasil diperbarui!");
+    } catch (err) {
+        tampilkanNotifToast("Gagal menyimpan perubahan loker: " + err.message);
+    }
 }
 
 function duplikatLowongan(id) {
@@ -608,6 +1041,9 @@ async function hapusLowongan(id) {
             if (target && target.id) {
                 try {
                     await deleteDoc(doc(db, "loker", String(target.id)));
+                    if (lokerSedangDiedit && String(lokerSedangDiedit.id) === String(target.id)) {
+                        tutupEditorLokerInline();
+                    }
                     tampilkanNotifToast("Lowongan berhasil dihapus.");
                     return true;
                 } catch (err) {
@@ -621,19 +1057,230 @@ async function hapusLowongan(id) {
 }
 
 // =========================================
-// KELOLA, EDIT & HAPUS PROFIL PERUSAHAAN (PT)
+// KELOLA, EDIT INLINE (BUKAN POPUP) & HAPUS PROFIL PERUSAHAAN (PT)
 // =========================================
+let adminPtSearchKeyword = "";
+
+function renderEditorPtInline(container) {
+    let editorEl = document.getElementById("adminPtInlineEditor");
+    if (!ptSedangDiedit) {
+        if (editorEl) editorEl.classList.add("hidden");
+        return;
+    }
+
+    if (!editorEl) {
+        editorEl = document.createElement("div");
+        editorEl.id = "adminPtInlineEditor";
+        editorEl.className = "loker-card";
+        editorEl.style.marginBottom = "10px";
+        container.parentNode.insertBefore(editorEl, container);
+    }
+
+    const pt = ptSedangDiedit;
+    editorEl.classList.remove("hidden");
+    editorEl.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color);">
+            <div style="font-size: 13px; font-weight: 800; color: var(--color-primary);">Edit Profil PT: ${escapeHTML(pt.nama || "")}</div>
+            <button type="button" onclick="tutupEditorPtInline()" class="btn-mini-admin admin-btn-compact" style="background: #64748b;">Tutup</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Nama Perusahaan</label>
+                <input type="text" id="editPtNama" class="search-input admin-compact-search" value="${escapeHTML(pt.nama || '')}">
+            </div>
+            <div style="display: grid; grid-template-columns: 84px 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Inisial</label>
+                    <input type="text" id="editPtLogoText" class="search-input admin-compact-search" style="text-align: center;" value="${escapeHTML(pt.logo || '')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Ganti Logo (Maks. 400 KB)</label>
+                    <input type="file" id="editPtLogoFile" accept="image/*" class="search-input admin-compact-search" style="padding: 5px;">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Sektor Industri</label>
+                    <input type="text" id="editPtIndustri" class="search-input admin-compact-search" value="${escapeHTML(pt.industri || 'Manufaktur')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Jumlah Pegawai</label>
+                    <input type="text" id="editPtPegawai" class="search-input admin-compact-search" value="${escapeHTML(pt.jumlahPegawai || '10 - 50 pegawai')}">
+                </div>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Tentang / Profil Perusahaan</label>
+                <textarea id="editPtProfil" class="search-input admin-compact-search" style="height: 64px; resize: vertical;">${escapeHTML(pt.profilPt || '')}</textarea>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Alamat Lengkap</label>
+                <input type="text" id="editPtAlamat" class="search-input admin-compact-search" value="${escapeHTML(pt.alamat || '')}">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Email HRD</label>
+                    <input type="email" id="editPtEmail" class="search-input admin-compact-search" value="${escapeHTML(pt.email || '')}">
+                </div>
+                <div>
+                    <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">WhatsApp HRD</label>
+                    <input type="text" id="editPtWa" class="search-input admin-compact-search" value="${escapeHTML(pt.wa || '')}">
+                </div>
+            </div>
+            <div>
+                <label style="font-size: 10px; font-weight: 800; display: block; margin-bottom: 3px;">Website Resmi</label>
+                <input type="text" id="editPtWebsite" class="search-input admin-compact-search" value="${escapeHTML(pt.website || '')}">
+            </div>
+            <label style="font-size: 11px; font-weight: 800; display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input type="checkbox" id="editPtVerified" ${pt.verified ? 'checked' : ''} style="width: 15px; height: 15px;"> Centang Biru (Verified PT)
+            </label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
+                <button type="button" onclick="tutupEditorPtInline()" class="btn-reset-filter">Batal</button>
+                <button type="button" onclick="simpanEditProfilPtInline()" class="btn-apply-filter">Simpan Profil PT</button>
+            </div>
+        </div>
+    `;
+}
+
+function tutupEditorPtInline() {
+    ptSedangDiedit = null;
+    const editorEl = document.getElementById("adminPtInlineEditor");
+    if (editorEl) editorEl.classList.add("hidden");
+}
+
+function bukaEditProfilPT(id, namaPt) {
+    const sesi = cekSesiAdminAktif();
+    if (!sesi) return;
+
+    const pt = window.dataProfilPT.find(p => (id && String(p.id) === String(id)) || p.nama.toLowerCase() === String(namaPt || "").toLowerCase());
+    if (!pt) return;
+
+    modeKelolaAdmin = "pt";
+    ptSedangDiedit = { ...pt };
+    renderAdminDaftarPT();
+    terapkanVisibilitasBagianAdmin();
+
+    const editorEl = document.getElementById("adminPtInlineEditor");
+    if (editorEl) {
+        editorEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+}
+
+async function simpanEditProfilPtInline() {
+    const sesi = cekSesiAdminAktif();
+    if (!sesi || !ptSedangDiedit) return;
+    const { db } = sesi;
+    const pt = ptSedangDiedit;
+
+    const fileInput = document.getElementById("editPtLogoFile");
+    let logoImgBaru = pt.logoImg || "";
+
+    if (fileInput && fileInput.files && fileInput.files[0]) {
+        const file = fileInput.files[0];
+        if (!file.type.startsWith("image/")) {
+            tampilkanNotifToast("File logo harus berupa gambar.");
+            return;
+        }
+        if (file.size > MAKS_UKURAN_LOGO_BYTES) {
+            tampilkanNotifToast("Ukuran logo maksimal 400 KB.");
+            return;
+        }
+        logoImgBaru = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.readAsDataURL(file);
+        });
+    }
+
+    const updatedData = {
+        nama: document.getElementById("editPtNama")?.value.trim() || pt.nama,
+        logo: document.getElementById("editPtLogoText")?.value.trim() || pt.logo,
+        logoImg: logoImgBaru,
+        industri: document.getElementById("editPtIndustri")?.value.trim() || "Umum",
+        jumlahPegawai: document.getElementById("editPtPegawai")?.value.trim() || "10 - 50 pegawai",
+        profilPt: document.getElementById("editPtProfil")?.value.trim() || "",
+        alamat: document.getElementById("editPtAlamat")?.value.trim() || "",
+        email: document.getElementById("editPtEmail")?.value.trim() || "",
+        wa: document.getElementById("editPtWa")?.value.trim() || "",
+        website: document.getElementById("editPtWebsite")?.value.trim() || "",
+        verified: Boolean(document.getElementById("editPtVerified")?.checked)
+    };
+
+    try {
+        if (pt.id) {
+            await updateDoc(doc(db, "profilPT", String(pt.id)), updatedData);
+        } else {
+            await addDoc(collection(db, "profilPT"), updatedData);
+        }
+        ptSedangDiedit = null;
+        tutupEditorPtInline();
+        renderAdminDaftarPT();
+        tampilkanNotifToast("Profil perusahaan berhasil diperbarui!");
+    } catch (err) {
+        tampilkanNotifToast("Gagal menyimpan profil PT: " + err.message);
+    }
+}
+
 function renderAdminDaftarPT() {
     const container = document.getElementById("adminDaftarPtContainer");
     if (!container) return;
 
+    pastikanHeaderPanelAdmin();
+
+    let ptToolbar = document.getElementById("adminPtToolbar");
+    if (!ptToolbar) {
+        ptToolbar = document.createElement("div");
+        ptToolbar.id = "adminPtToolbar";
+        ptToolbar.className = "admin-pt-toolbar";
+        container.parentNode.insertBefore(ptToolbar, container);
+    }
+
+    const totalPt = Array.isArray(window.dataProfilPT) ? window.dataProfilPT.length : 0;
+    ptToolbar.innerHTML = `
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;">
+            <input type="text" id="adminFilterPtInput" class="search-input admin-compact-search" placeholder="Cari PT (${totalPt} terdaftar)..." value="${escapeHTML(adminPtSearchKeyword)}">
+            <button type="button" onclick="pilihModeKelolaAdmin('tambah')" class="btn-mini-admin admin-btn-compact" style="background: var(--color-primary); padding: 9px 10px;">+ Tambah Loker</button>
+        </div>
+    `;
+
+    const ptInput = document.getElementById("adminFilterPtInput");
+    if (ptInput) {
+        ptInput.oninput = (e) => {
+            adminPtSearchKeyword = e.target.value;
+            renderAdminDaftarPT();
+            const el = document.getElementById("adminFilterPtInput");
+            if (el) {
+                el.focus();
+                el.setSelectionRange(el.value.length, el.value.length);
+            }
+        };
+    }
+
+    renderEditorPtInline(container);
+
+    container.className = "loker-container admin-compact-list";
     container.innerHTML = "";
+
     if (!window.dataProfilPT || window.dataProfilPT.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding: 1.5rem; color:var(--text-muted); font-size:12px; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; font-weight:700;">Belum ada data perusahaan terdaftar.</div>`;
+        container.innerHTML = `<div style="text-align:center; padding: 1.25rem; color:var(--text-muted); font-size:12px; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; font-weight:700;">Belum ada data perusahaan terdaftar.</div>`;
+        terapkanVisibilitasBagianAdmin();
         return;
     }
 
-    window.dataProfilPT.forEach(pt => {
+    const filteredPt = window.dataProfilPT.filter(pt => {
+        if (!adminPtSearchKeyword.trim()) return true;
+        const kw = adminPtSearchKeyword.toLowerCase();
+        return (pt.nama || "").toLowerCase().includes(kw) ||
+               (pt.industri || "").toLowerCase().includes(kw) ||
+               (pt.alamat || "").toLowerCase().includes(kw);
+    });
+
+    if (filteredPt.length === 0) {
+        container.innerHTML = `<div style="text-align:center; padding: 1.25rem; color:var(--text-muted); font-size:12px; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; font-weight:700;">Tidak ada PT sesuai pencarian.</div>`;
+        terapkanVisibilitasBagianAdmin();
+        return;
+    }
+
+    filteredPt.forEach(pt => {
         const namaAman = escapeHTML(pt.nama || "");
         const industriAman = escapeHTML(pt.industri || "Umum");
         const pegawaiAman = escapeHTML(pt.jumlahPegawai || "-");
@@ -646,150 +1293,30 @@ function renderAdminDaftarPT() {
             : inisialAman;
         const verifiedBadge = pt.verified ? `<span class="verified-badge">✔</span>` : '';
         const tombolHapus = pt.id
-            ? `<button type="button" onclick="hapusProfilPTAdmin('${idJs}', '${namaJs}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>`
+            ? `<button type="button" onclick="hapusProfilPTAdmin('${idJs}', '${namaJs}')" class="btn-mini-admin admin-btn-compact" style="background:#ef4444;">Hapus</button>`
             : '';
 
         const card = document.createElement("div");
-        card.className = "loker-card";
+        card.className = "loker-card admin-pt-card";
         card.innerHTML = `
-            <div class="card-top-row" style="align-items: center;">
-                <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
-                    <div class="company-logo-box" style="width: 40px; height: 40px;">${logoContent}</div>
-                    <div style="min-width: 0;">
-                        <h3 class="loker-title" style="font-size: 14px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                            ${namaAman} ${verifiedBadge}
-                        </h3>
-                        <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${industriAman} &bull; ${pegawaiAman}</div>
+            <div class="admin-pt-row">
+                <div class="admin-pt-left">
+                    <div class="company-logo-box admin-pt-logo">${logoContent}</div>
+                    <div class="admin-pt-meta">
+                        <div class="admin-pt-name">${namaAman} ${verifiedBadge}</div>
+                        <div class="admin-pt-sub">${industriAman} &bull; ${pegawaiAman}</div>
                     </div>
                 </div>
-                <div style="display: flex; gap: 6px; flex-shrink: 0;">
-                    <button type="button" onclick="bukaEditProfilPT('${idJs}', '${namaJs}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit PT</button>
+                <div class="admin-pt-actions">
+                    <button type="button" onclick="bukaEditProfilPT('${idJs}', '${namaJs}')" class="btn-mini-admin admin-btn-compact" style="background:#0ea5e9;">Edit</button>
                     ${tombolHapus}
                 </div>
             </div>
         `;
         container.appendChild(card);
     });
-}
 
-function bukaEditProfilPT(id, namaPt) {
-    const sesi = cekSesiAdminAktif();
-    if (!sesi) return;
-    const { db } = sesi;
-
-    const pt = window.dataProfilPT.find(p => (id && String(p.id) === String(id)) || p.nama.toLowerCase() === String(namaPt || "").toLowerCase());
-    if (!pt) return;
-
-    bukaCustomPopup({
-        judul: `Edit Profil: ${escapeHTML(pt.nama || "")}`,
-        isiHTML: `
-            <div style="text-align: left; display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow-y: auto; padding-right: 4px;">
-                <div>
-                    <label style="font-size: 10px; font-weight: 800;">Nama Perusahaan</label>
-                    <input type="text" id="editPtNama" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.nama || '')}">
-                </div>
-                <div style="display: grid; grid-template-columns: 80px 1fr; gap: 6px;">
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">Inisial</label>
-                        <input type="text" id="editPtLogoText" class="search-input" style="padding-left: 10px; text-align: center;" value="${escapeHTML(pt.logo || '')}">
-                    </div>
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">Ganti Logo (Maks. 400 KB)</label>
-                        <input type="file" id="editPtLogoFile" accept="image/*" class="search-input" style="padding: 6px;">
-                    </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">Sektor Industri</label>
-                        <input type="text" id="editPtIndustri" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.industri || 'Manufaktur')}">
-                    </div>
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">Jumlah Pegawai</label>
-                        <input type="text" id="editPtPegawai" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.jumlahPegawai || '10 - 50 pegawai')}">
-                    </div>
-                </div>
-                <div>
-                    <label style="font-size: 10px; font-weight: 800;">Tentang / Profil Perusahaan</label>
-                    <textarea id="editPtProfil" class="search-input" style="height: 65px; padding-left: 10px; resize: vertical;">${escapeHTML(pt.profilPt || '')}</textarea>
-                </div>
-                <div>
-                    <label style="font-size: 10px; font-weight: 800;">Alamat Lengkap</label>
-                    <input type="text" id="editPtAlamat" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.alamat || '')}">
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">Email HRD</label>
-                        <input type="email" id="editPtEmail" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.email || '')}">
-                    </div>
-                    <div>
-                        <label style="font-size: 10px; font-weight: 800;">WhatsApp HRD</label>
-                        <input type="text" id="editPtWa" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.wa || '')}">
-                    </div>
-                </div>
-                <div>
-                    <label style="font-size: 10px; font-weight: 800;">Website Resmi</label>
-                    <input type="text" id="editPtWebsite" class="search-input" style="padding-left: 10px;" value="${escapeHTML(pt.website || '')}">
-                </div>
-                <label style="font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer;">
-                    <input type="checkbox" id="editPtVerified" ${pt.verified ? 'checked' : ''} style="width: 16px; height: 16px;"> Centang Biru (Verified PT)
-                </label>
-            </div>
-        `,
-        tombolBatal: "Batal",
-        tombolOk: "Simpan Profil PT",
-        kelasTombolOk: "btn-popup-confirm",
-        onConfirm: async () => {
-            const sesiAktif = cekSesiAdminAktif();
-            if (!sesiAktif) return false;
-
-            const fileInput = document.getElementById("editPtLogoFile");
-            let logoImgBaru = pt.logoImg || "";
-
-            if (fileInput && fileInput.files && fileInput.files[0]) {
-                const file = fileInput.files[0];
-                if (!file.type.startsWith("image/")) {
-                    tampilkanNotifToast("File logo harus berupa gambar.");
-                    return false;
-                }
-                if (file.size > MAKS_UKURAN_LOGO_BYTES) {
-                    tampilkanNotifToast("Ukuran logo maksimal 400 KB.");
-                    return false;
-                }
-                logoImgBaru = await new Promise((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = (e) => resolve(e.target.result);
-                    reader.readAsDataURL(file);
-                });
-            }
-
-            const updatedData = {
-                nama: document.getElementById("editPtNama").value.trim() || pt.nama,
-                logo: document.getElementById("editPtLogoText").value.trim() || pt.logo,
-                logoImg: logoImgBaru,
-                industri: document.getElementById("editPtIndustri").value.trim() || "Umum",
-                jumlahPegawai: document.getElementById("editPtPegawai").value.trim() || "10 - 50 pegawai",
-                profilPt: document.getElementById("editPtProfil").value.trim(),
-                alamat: document.getElementById("editPtAlamat").value.trim(),
-                email: document.getElementById("editPtEmail").value.trim(),
-                wa: document.getElementById("editPtWa").value.trim(),
-                website: document.getElementById("editPtWebsite").value.trim(),
-                verified: document.getElementById("editPtVerified").checked
-            };
-
-            try {
-                if (pt.id) {
-                    await updateDoc(doc(db, "profilPT", String(pt.id)), updatedData);
-                } else {
-                    await addDoc(collection(db, "profilPT"), updatedData);
-                }
-                tampilkanNotifToast("Profil perusahaan berhasil diperbarui!");
-                return true;
-            } catch (err) {
-                tampilkanNotifToast("Gagal menyimpan profil PT: " + err.message);
-                return false;
-            }
-        }
-    });
+    terapkanVisibilitasBagianAdmin();
 }
 
 function hapusProfilPTAdmin(id, namaPt) {
@@ -808,6 +1335,9 @@ function hapusProfilPTAdmin(id, namaPt) {
         onConfirm: async () => {
             try {
                 await deleteDoc(doc(db, "profilPT", String(id)));
+                if (ptSedangDiedit && String(ptSedangDiedit.id) === String(id)) {
+                    tutupEditorPtInline();
+                }
                 tampilkanNotifToast("Profil perusahaan berhasil dihapus.");
                 return true;
             } catch (err) {
@@ -971,7 +1501,7 @@ function importDatabaseJSON(event) {
 }
 
 // =========================================
-// DAFTAR LOKER ADMIN + STATISTIK KLIK LAMAR + PENCARIAN
+// DAFTAR LOKER ADMIN + PENCARIAN
 // =========================================
 let adminSearchKeyword = "";
 
@@ -979,34 +1509,21 @@ function renderAdminDaftarLoker() {
     const container = document.getElementById("adminDaftarLokerContainer");
     if (!container) return;
 
-    let toolbar = document.getElementById("adminLokerToolbar");
-    if (!toolbar) {
-        toolbar = document.createElement("div");
-        toolbar.id = "adminLokerToolbar";
-        toolbar.style.marginBottom = "12px";
-        container.parentNode.insertBefore(toolbar, container);
+    pastikanHeaderPanelAdmin();
+
+    let searchWrap = document.getElementById("adminLokerSearchWrap");
+    if (!searchWrap) {
+        searchWrap = document.createElement("div");
+        searchWrap.id = "adminLokerSearchWrap";
+        searchWrap.style.marginBottom = "10px";
+        container.parentNode.insertBefore(searchWrap, container);
     }
 
-    const totalLoker = window.dataLoker.length;
-    const totalAktif = window.dataLoker.filter(l => !cekStatusKedaluwarsaAdmin(l)).length;
-    const totalSemuaKlik = window.dataLoker.reduce((acc, l) => acc + (Number(l.totalKlikLamar) || 0), 0);
-
-    toolbar.innerHTML = `
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px;">
-            <div class="brutal-card" style="padding: 10px; text-align: center;">
-                <div style="font-size: 18px; font-weight: 900; color: var(--color-primary);">${totalLoker}</div>
-                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Total Loker</div>
-            </div>
-            <div class="brutal-card" style="padding: 10px; text-align: center;">
-                <div style="font-size: 18px; font-weight: 900; color: #16a34a;">${totalAktif}</div>
-                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Masih Buka</div>
-            </div>
-            <div class="brutal-card" style="padding: 10px; text-align: center;">
-                <div style="font-size: 18px; font-weight: 900; color: #7c3aed;">${totalSemuaKlik}</div>
-                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Total Klik Lamar</div>
-            </div>
+    searchWrap.innerHTML = `
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;">
+            <input type="text" id="adminFilterLokerInput" class="search-input admin-compact-search" placeholder="Cari loker (posisi / PT / wilayah)..." value="${escapeHTML(adminSearchKeyword)}">
+            <button type="button" onclick="pilihModeKelolaAdmin('tambah')" class="btn-mini-admin admin-btn-compact" style="background: var(--color-primary); padding: 9px 10px;">+ Tambah Loker</button>
         </div>
-        <input type="text" id="adminFilterLokerInput" class="search-input" style="padding-left: 12px;" placeholder="Cari loker admin (posisi / PT / wilayah)..." value="${escapeHTML(adminSearchKeyword)}">
     `;
 
     const filterInput = document.getElementById("adminFilterLokerInput");
@@ -1022,7 +1539,11 @@ function renderAdminDaftarLoker() {
         };
     }
 
+    renderEditorLokerInline(container);
+
+    container.className = "loker-container admin-compact-list";
     container.innerHTML = "";
+
     const filteredLoker = window.dataLoker.filter(item => {
         if (!adminSearchKeyword.trim()) return true;
         const kw = adminSearchKeyword.toLowerCase();
@@ -1032,7 +1553,8 @@ function renderAdminDaftarLoker() {
     });
 
     if (filteredLoker.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding: 1.5rem; color:var(--text-muted); font-size:12px; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; font-weight:700;">Belum ada lowongan sesuai pencarian.</div>`;
+        container.innerHTML = `<div style="text-align:center; padding: 1.25rem; color:var(--text-muted); font-size:12px; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; font-weight:700;">Belum ada lowongan sesuai pencarian.</div>`;
+        terapkanVisibilitasBagianAdmin();
         return;
     }
 
@@ -1056,41 +1578,48 @@ function renderAdminDaftarLoker() {
         const deadlineAman = escapeHTML(item.deadline || "-");
 
         const card = document.createElement("div");
-        card.className = `loker-card ${isClosed ? 'closed' : ''}`;
+        card.className = `loker-card admin-loker-card ${isClosed ? 'closed' : ''}`;
         card.innerHTML = `
-            <div class="card-top-row">
-                <div class="card-main-info">
-                    <div class="card-top-info">
-                        <span>${statusLabel} <span class="job-type-tag">${jenisKerjaAman}</span> &bull; <span style="font-weight:800; color:var(--color-primary);">${prefAman}</span></span>
-                        <span>${wilayahAman}</span>
+            <div class="admin-loker-head">
+                <div class="admin-loker-main">
+                    <div class="admin-loker-tags">
+                        ${statusLabel}
+                        <span class="job-type-tag">${jenisKerjaAman}</span>
+                        <span class="admin-loker-pref">${prefAman}</span>
+                        <span class="admin-loker-loc">${wilayahAman}</span>
                     </div>
-                    <h2 class="loker-title">${posisiAman}</h2>
+                    <h2 class="admin-loker-title">${posisiAman}</h2>
                 </div>
-                <div style="display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
-                    <button type="button" onclick="duplikatLowongan('${idJs}')" class="btn-mini-admin" style="background:#8b5cf6;" title="Duplikat Loker">Duplikat</button>
-                    <button type="button" onclick="editLowongan('${idJs}')" class="btn-mini-admin" style="background:#0ea5e9;">Edit</button>
-                    <button type="button" onclick="hapusLowongan('${idJs}')" class="btn-mini-admin" style="background:#ef4444;">Hapus</button>
+                <div class="admin-loker-top-btns">
+                    <button type="button" onclick="duplikatLowongan('${idJs}')" class="btn-mini-admin admin-btn-compact" style="background:#8b5cf6;" title="Duplikat Loker">Duplikat</button>
+                    <button type="button" onclick="editLowongan('${idJs}')" class="btn-mini-admin admin-btn-compact" style="background:#0ea5e9;">Edit</button>
+                    <button type="button" onclick="hapusLowongan('${idJs}')" class="btn-mini-admin admin-btn-compact" style="background:#ef4444;">Hapus</button>
                 </div>
             </div>
-            <div class="card-company-row" style="margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
-                <span class="company-name">${perusahaanAman}</span>
-                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">Exp: ${deadlineAman}</span>
+
+            <div class="admin-loker-subrow">
+                <span class="company-name admin-loker-pt">${perusahaanAman}</span>
+                <span class="admin-loker-exp">Exp: ${deadlineAman}</span>
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(124, 58, 237, 0.08); border: 1px solid rgba(124, 58, 237, 0.25); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
-                <span style="font-weight: 900; color: #6d28d9;">Total Klik Lamar: ${totalKlik}x</span>
-                <span style="font-weight: 700; color: var(--text-muted);">WA: ${klikWa} &bull; Email: ${klikEmail} &bull; Web: ${klikWeb}</span>
+
+            <div class="admin-loker-stats">
+                <span class="admin-loker-stats-total">Klik Lamar: ${totalKlik}x</span>
+                <span class="admin-loker-stats-detail">WA:${klikWa} &bull; Em:${klikEmail} &bull; Web:${klikWeb}</span>
             </div>
-            <div class="admin-quick-actions" style="display: flex; gap: 5px; flex-wrap: wrap;">
-                <button type="button" onclick="toggleStatusBukaLowongan('${idJs}')" class="btn-mini-admin" style="background:${isClosed ? '#16a34a' : '#f59e0b'};">${isClosed ? 'Buka Lagi' : 'Tutup'}</button>
-                <button type="button" onclick="salinFormatShareById('${idJs}', 'wa')" class="btn-mini-admin" style="background:#22c55e;">Salin WA</button>
-                <button type="button" onclick="salinFormatShareById('${idJs}', 'tiktok')" class="btn-mini-admin" style="background:#0f172a;">TikTok</button>
-                <button type="button" onclick="unduhPosterById('${idJs}', '1:1')" class="btn-mini-admin" style="background:#10b981;">1:1</button>
-                <button type="button" onclick="unduhPosterById('${idJs}', '3:4')" class="btn-mini-admin" style="background:#0284c7;">3:4</button>
-                <button type="button" onclick="unduhPosterById('${idJs}', '9:16')" class="btn-mini-admin" style="background:#7c3aed;">9:16</button>
+
+            <div class="admin-loker-actions">
+                <button type="button" onclick="toggleStatusBukaLowongan('${idJs}')" class="btn-mini-admin admin-btn-compact" style="background:${isClosed ? '#16a34a' : '#f59e0b'};">${isClosed ? 'Buka Lagi' : 'Tutup'}</button>
+                <button type="button" onclick="salinFormatShareById('${idJs}', 'wa')" class="btn-mini-admin admin-btn-compact" style="background:#22c55e;">Salin WA</button>
+                <button type="button" onclick="salinFormatShareById('${idJs}', 'tiktok')" class="btn-mini-admin admin-btn-compact" style="background:#0f172a;">TikTok</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '1:1')" class="btn-mini-admin admin-btn-compact" style="background:#10b981;">1:1</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '3:4')" class="btn-mini-admin admin-btn-compact" style="background:#0284c7;">3:4</button>
+                <button type="button" onclick="unduhPosterById('${idJs}', '9:16')" class="btn-mini-admin admin-btn-compact" style="background:#7c3aed;">9:16</button>
             </div>
         `;
         container.appendChild(card);
     });
+
+    terapkanVisibilitasBagianAdmin();
 }
 
 function salinFormatShareById(id, platform) {
@@ -1736,6 +2265,8 @@ window.cekKategoriManual = cekKategoriManual;
 window.simpanLowonganAdmin = simpanLowonganAdmin;
 window.resetFormAdmin = resetFormAdmin;
 window.editLowongan = editLowongan;
+window.simpanEditLokerInline = simpanEditLokerInline;
+window.tutupEditorLokerInline = tutupEditorLokerInline;
 window.duplikatLowongan = duplikatLowongan;
 window.toggleStatusBukaLowongan = toggleStatusBukaLowongan;
 window.konfirmasiBersihkanLokerKedaluwarsa = konfirmasiBersihkanLokerKedaluwarsa;
@@ -1743,7 +2274,10 @@ window.hapusLowongan = hapusLowongan;
 window.renderAdminDaftarLoker = renderAdminDaftarLoker;
 window.renderAdminDaftarPT = renderAdminDaftarPT;
 window.bukaEditProfilPT = bukaEditProfilPT;
+window.simpanEditProfilPtInline = simpanEditProfilPtInline;
+window.tutupEditorPtInline = tutupEditorPtInline;
 window.hapusProfilPTAdmin = hapusProfilPTAdmin;
+window.pilihModeKelolaAdmin = pilihModeKelolaAdmin;
 window.salinFormatShareAdmin = salinFormatShareAdmin;
 window.exportDatabaseJSON = exportDatabaseJSON;
 window.importDatabaseJSON = importDatabaseJSON;
