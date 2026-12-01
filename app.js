@@ -856,6 +856,14 @@ async function catatRiwayatLamaran(id, jenis = 'wa') {
     return await catatStatistikKlikLamar(strId, jenis);
 }
 
+function formatUrlAman(rawUrl = "") {
+    const trimmed = String(rawUrl || "").trim();
+    if (!trimmed) return "";
+    return trimmed.startsWith("http://") || trimmed.startsWith("https://")
+        ? trimmed
+        : "https://" + trimmed;
+}
+
 async function prosesLamarWhatsApp(id, nomorWA, pesanEncoded) {
     await catatRiwayatLamaran(id, 'wa');
     const urlWa = `https://wa.me/${nomorWA}?text=${encodeURIComponent(decodeURIComponent(pesanEncoded))}`;
@@ -863,16 +871,16 @@ async function prosesLamarWhatsApp(id, nomorWA, pesanEncoded) {
 }
 
 async function prosesLamarWebsite(id, urlWeb) {
-    if (!urlWeb) return;
+    const finalUrl = formatUrlAman(urlWeb);
+    if (!finalUrl) return;
     await catatRiwayatLamaran(id, 'web');
-    const finalUrl = urlWeb.startsWith("http") ? urlWeb : "https://" + urlWeb;
     window.open(finalUrl, '_blank', 'noopener,noreferrer');
 }
 
 async function prosesLamarForm(id, urlForm) {
-    if (!urlForm) return;
+    const finalUrl = formatUrlAman(urlForm);
+    if (!finalUrl) return;
     await catatRiwayatLamaran(id, 'form');
-    const finalUrl = urlForm.startsWith("http") ? urlForm : "https://" + urlForm;
     window.open(finalUrl, '_blank', 'noopener,noreferrer');
 }
 
@@ -1291,12 +1299,14 @@ function bukaDetail(id) {
         primaryApplyHTML = `<div class="primary-apply-stack">${btnWaHTML}${btnEmailHTML}${btnWebHTML}${btnFormHTML}</div>`;
     }
 
-    const websiteLinkHTML = targetWebsite
-        ? `: <a href="${targetWebsite.startsWith('http') ? targetWebsite : 'https://' + targetWebsite}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'web')" style="color:var(--color-primary); text-decoration:underline;">${targetWebsite}</a>`
+    const finalWebUrl = formatUrlAman(targetWebsite);
+    const websiteLinkHTML = finalWebUrl
+        ? `: <a href="${finalWebUrl}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'web')" style="color:var(--color-primary); text-decoration:underline;">${targetWebsite}</a>`
         : ': -';
 
-    const formLokerLinkHTML = targetFormLoker
-        ? `: <a href="${targetFormLoker.startsWith('http') ? targetFormLoker : 'https://' + targetFormLoker}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'form')" style="color:var(--color-primary); text-decoration:underline;">${targetFormLoker}</a>`
+    const finalFormUrl = formatUrlAman(targetFormLoker);
+    const formLokerLinkHTML = finalFormUrl
+        ? `: <a href="${finalFormUrl}" target="_blank" rel="noopener noreferrer" onclick="catatRiwayatLamaran('${item.id}', 'form')" style="color:var(--color-primary); text-decoration:underline;">${targetFormLoker}</a>`
         : ': -';
 
     modal.innerHTML = `
@@ -1560,8 +1570,9 @@ function bukaDetailPT(namaPerusahaan) {
     `).join('') : `<p style="font-size: 12px; color: var(--text-muted); font-style: italic; margin-top: 6px;">Belum ada lowongan aktif saat ini.</p>`;
 
     const webPt = (pt.website || "").trim();
-    const webPtHTML = webPt
-        ? `<a href="${webPt.startsWith('http') ? webPt : 'https://' + webPt}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); text-decoration: underline;">: ${webPt}</a>`
+    const finalWebPt = formatUrlAman(webPt);
+    const webPtHTML = finalWebPt
+        ? `: <a href="${finalWebPt}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); text-decoration: underline;">${webPt}</a>`
         : ': -';
 
     let modal = document.getElementById("detailModal");
@@ -1662,6 +1673,8 @@ window.salinTautanLowongan = salinTautanLowongan;
 window.prosesLamarWhatsApp = prosesLamarWhatsApp;
 window.prosesLamarWebsite = prosesLamarWebsite;
 window.prosesLamarForm = prosesLamarForm;
+window.catatRiwayatLamaran = catatRiwayatLamaran;
+window.catatStatistikKlikLamar = catatStatistikKlikLamar;
 window.ambilProfilPT = ambilProfilPT;
 window.tampilkanNotifToast = tampilkanNotifToast;
 window.bukaCustomPopup = bukaCustomPopup;
